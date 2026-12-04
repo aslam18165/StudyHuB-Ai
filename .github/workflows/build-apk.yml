@@ -28,8 +28,9 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Ensure debug keystore exists for debugConfig signing
+      - name: Ensure gradlew is executable and debug keystore exists
         run: |
+          chmod +x gradlew
           if [ ! -f debug.keystore ]; then
             keytool -genkeypair -v \
               -keystore debug.keystore \
@@ -43,19 +44,23 @@ jobs:
           fi
 
       - name: Run StudyHub guidance unit tests
-        run: gradle :app:testDebugUnitTest --tests com.example.OfflineStudyGuidanceTest
+        run: ./gradlew :app:testDebugUnitTest --tests com.example.OfflineStudyGuidanceTest
 
       - name: Build Debug APK
-        run: gradle :app:assembleDebug
+        run: ./gradlew :app:assembleDebug
 
       - name: Build Release APK (when signing secrets are configured)
-        if: ${{ secrets.STORE_PASSWORD != '' && secrets.KEY_PASSWORD != '' && secrets.UPLOAD_KEYSTORE_BASE64 != '' }}
         env:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          UPLOAD_KEYSTORE_BASE64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
         run: |
-          echo "${{ secrets.UPLOAD_KEYSTORE_BASE64 }}" | base64 -d > my-upload-key.jks
-          gradle :app:assembleRelease
+          if [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ] && [ -n "$UPLOAD_KEYSTORE_BASE64" ]; then
+            echo "$UPLOAD_KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
+            ./gradlew :app:assembleRelease
+          else
+            echo "Release signing secrets not configured; skipping release APK."
+          fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
