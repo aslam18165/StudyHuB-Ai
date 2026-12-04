@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -16,8 +15,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,31 +24,26 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.ListAlt
 import androidx.compose.material.icons.filled.School
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.filled.TaskAlt
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -64,22 +58,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.R
 import com.example.data.local.DailyIntensity
 import com.example.data.local.DailyStudyGuidance
-import com.example.data.local.SubjectWithStats
+import com.example.data.local.FocusProblemItem
+import com.example.data.local.FocusProblemType
 import com.example.data.repository.OfflineStudyGuidanceEngine.toBanglaDigits
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.LabeledProgressBar
 import com.example.ui.components.ModeStatusPill
-import com.example.ui.components.PaperBadge
+import com.example.ui.components.TargetDaysDialog
 import com.example.ui.components.ThemeCycleButton
 import com.example.ui.viewmodel.AiTaskState
 import com.example.ui.viewmodel.StudyHubViewModel
@@ -88,44 +80,24 @@ import com.example.ui.viewmodel.StudyHubViewModel
 @Composable
 fun HomeScreen(
     viewModel: StudyHubViewModel,
-    onOpenSubject: (Long) -> Unit,
     onOpenChapter: (Long) -> Unit,
-    onOpenMySubjects: () -> Unit,
     onOpenApiKeySettings: () -> Unit,
-    onOpenSyllabus: () -> Unit,
-    onOpenMaterials: () -> Unit
+    contentWindowInsets: WindowInsets = WindowInsets.statusBars
 ) {
-    val subjectsWithStats by viewModel.subjectsWithStats.collectAsStateWithLifecycle()
     val summaryStats by viewModel.summaryStats.collectAsStateWithLifecycle()
     val dailyGuidance by viewModel.dailyStudyGuidance.collectAsStateWithLifecycle()
+    val focusProblems by viewModel.focusProblems.collectAsStateWithLifecycle()
+    val targetDays by viewModel.targetDays.collectAsStateWithLifecycle()
     val apiKeyStatus by viewModel.apiKeyStatus.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val dailyAiInsightState by viewModel.dailyAiInsightState.collectAsStateWithLifecycle()
 
-    var searchQuery by remember { mutableStateOf("") }
-    var selectedFilter by remember { mutableStateOf("সবগুলো") }
-    var showAddSubjectDialog by remember { mutableStateOf(false) }
+    var showTargetDaysDialog by remember { mutableStateOf(false) }
 
-    val filterOptions = listOf("সবগুলো", "১ম পত্র", "২য় পত্র", "ব্যবসায় শিক্ষা", "আবশ্যিক")
-
-    val filteredSubjects = remember(subjectsWithStats, searchQuery, selectedFilter) {
-        subjectsWithStats.filter { item ->
-            val matchesQuery = searchQuery.isBlank() ||
-                item.subject.nameBn.contains(searchQuery.trim(), ignoreCase = true) ||
-                item.subject.paperLabel.contains(searchQuery.trim(), ignoreCase = true)
-            val matchesFilter = when (selectedFilter) {
-                "১ম পত্র" -> item.subject.paperLabel.contains("১ম")
-                "২য় পত্র" -> item.subject.paperLabel.contains("২য়")
-                "ব্যবসায় শিক্ষা" -> item.subject.category == "ব্যবসায় শিক্ষা"
-                "আবশ্যিক" -> item.subject.category == "আবশ্যিক"
-                else -> true
-            }
-            matchesQuery && matchesFilter
-        }
-    }
+    val remainingChapters = (summaryStats.totalChapters - summaryStats.completedChapters).coerceAtLeast(0)
 
     Scaffold(
-        contentWindowInsets = WindowInsets.safeDrawing,
+        contentWindowInsets = contentWindowInsets,
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -139,36 +111,31 @@ fun HomeScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "HSC ব্যবসায় শিক্ষা • অফলাইন প্রথম",
+                            text = "আজকের করণীয় ও মনোযোগের বিষয়",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 },
                 actions = {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable(onClick = onOpenApiKeySettings)
+                            .testTag("home_mode_pill_button")
+                    ) {
+                        ModeStatusPill(
+                            isAiReady = apiKeyStatus.isSaved && !apiKeyStatus.preferOfflineMode,
+                            preferOffline = apiKeyStatus.preferOfflineMode,
+                            providerLabel = apiKeyStatus.activeProviderLabel
+                        )
+                    }
                     ThemeCycleButton(
                         themeMode = themeMode,
                         onCycle = { viewModel.cycleThemeMode() }
                     )
-                    IconButton(
-                        onClick = onOpenApiKeySettings,
-                        modifier = Modifier.testTag("home_api_settings_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Key,
-                            contentDescription = "API কী সেটিংস"
-                        )
-                    }
                 }
             )
-        },
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = { showAddSubjectDialog = true },
-                modifier = Modifier.testTag("add_subject_fab")
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = "নতুন বিষয় যোগ করুন")
-            }
         }
     ) { innerPadding ->
         Box(
@@ -184,7 +151,7 @@ fun HomeScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Hero Dashboard Card
+                // Compact Progress + Manual Target Days Card
                 item {
                     Card(
                         shape = MaterialTheme.shapes.large,
@@ -193,124 +160,62 @@ fun HomeScreen(
                         ),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
                     ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(132.dp)
-                                    .clip(MaterialTheme.shapes.medium)
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Image(
-                                    painter = painterResource(id = R.drawable.img_studyhub_banner_1796400596809),
-                                    contentDescription = "StudyHub পড়াশোনার ড্যাশবোর্ড ব্যানার",
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop
+                                Text(
+                                    text = "সিলেবাস অগ্রগতি",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
                                 )
-                                Surface(
-                                    modifier = Modifier
-                                        .align(Alignment.TopStart)
-                                        .padding(10.dp),
-                                    shape = RoundedCornerShape(50),
-                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
-                                ) {
-                                    ModeStatusPill(
-                                        isAiReady = apiKeyStatus.isSaved && !apiKeyStatus.preferOfflineMode,
-                                        preferOffline = apiKeyStatus.preferOfflineMode
-                                    )
-                                }
+                                AssistChip(
+                                    onClick = { showTargetDaysDialog = true },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Filled.CalendarMonth,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = if (targetDays != null) {
+                                                "লক্ষ্য: ${toBanglaDigits(targetDays!!)} দিন"
+                                            } else {
+                                                "দিন সেট করুন"
+                                            }
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("home_target_days_chip")
+                                )
                             }
 
-                            Spacer(modifier = Modifier.height(14.dp))
                             LabeledProgressBar(
                                 progress = summaryStats.overallProgressFraction,
                                 percent = summaryStats.overallPercent,
-                                label = "সামগ্রিক HSC প্রস্তুতি অগ্রগতি"
-                            )
-
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                StatMiniPill(
-                                    label = "অধ্যায় সম্পন্ন",
-                                    value = "${toBanglaDigits(summaryStats.completedChapters)}/${toBanglaDigits(summaryStats.totalChapters)}",
-                                    modifier = Modifier.weight(1f)
-                                )
-                                StatMiniPill(
-                                    label = "নোট সংরক্ষিত",
-                                    value = toBanglaDigits(summaryStats.savedNotesCount),
-                                    modifier = Modifier.weight(1f)
-                                )
-                                StatMiniPill(
-                                    label = "বুকমার্ক",
-                                    value = toBanglaDigits(summaryStats.bookmarkedCount),
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Quick Navigation 2x2 Grid
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            QuickNavTile(
-                                icon = Icons.Filled.Tune,
-                                title = "আমার বিষয় তালিকা",
-                                subtitle = "${toBanglaDigits(subjectsWithStats.size)}টি বিষয় (বাদ/যোগ)",
-                                onClick = onOpenMySubjects,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("quick_nav_my_subjects")
-                            )
-                            QuickNavTile(
-                                icon = Icons.Filled.ListAlt,
-                                title = "সিলেবাস রিভিউ",
-                                subtitle = "${toBanglaDigits(summaryStats.verifiedItemsCount)} যাচাইকৃত",
-                                onClick = onOpenSyllabus,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("quick_nav_syllabus")
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            QuickNavTile(
-                                icon = Icons.Filled.Description,
-                                title = "নোট ও বুকমার্ক",
-                                subtitle = "অফলাইন সংগ্রহ",
-                                onClick = onOpenMaterials,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("quick_nav_materials")
-                            )
-                            QuickNavTile(
-                                icon = Icons.Filled.Key,
-                                title = "API কী সেটিংস",
-                                subtitle = if (apiKeyStatus.isSaved) "সংরক্ষিত" else "সেট করুন",
-                                onClick = onOpenApiKeySettings,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("quick_nav_api")
+                                label = "সম্পন্ন ${toBanglaDigits(summaryStats.completedChapters)}টি • বাকি ${toBanglaDigits(remainingChapters)}টি অধ্যায়"
                             )
                         }
                     }
                 }
 
-                // Daily Study Guidance ("আজ কতটুকু পড়তে হবে")
+                // 1. Today's Action Plan ("আজ কী কী করতে হবে")
                 item {
                     DailyGuidanceCard(
                         guidance = dailyGuidance,
+                        targetDays = targetDays,
                         isAiAvailable = apiKeyStatus.isSaved && !apiKeyStatus.preferOfflineMode,
+                        providerLabel = apiKeyStatus.activeProviderLabel,
                         dailyAiInsightState = dailyAiInsightState,
                         onSelectIntensity = { viewModel.setDailyIntensity(it) },
+                        onOpenTargetDays = { showTargetDaysDialog = true },
+                        onClearTargetDays = { viewModel.setTargetDays(null) },
                         onOpenChapter = onOpenChapter,
                         onRequestAiInsight = { viewModel.requestDailyAiInsight() },
                         onDismissAiInsight = { viewModel.dismissDailyAiInsight() },
@@ -318,178 +223,84 @@ fun HomeScreen(
                     )
                 }
 
-                // Subject List Section Header + Search + Paper Filter
+                // 2. My Problems / Focus Areas ("আমার সমস্যাসমূহ")
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "HSC বিষয়সমূহ (${toBanglaDigits(filteredSubjects.size)})",
-                                style = MaterialTheme.typography.titleLarge
-                            )
-                            TextButton(
-                                onClick = onOpenMySubjects,
-                                modifier = Modifier.testTag("edit_subject_list_button")
-                            ) {
-                                Text("বিষয় তালিকা সম্পাদনা")
-                            }
-                        }
-
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("subject_search_input"),
-                            placeholder = { Text("বিষয় বা পত্র খুঁজুন (যেমন: হিসাববিজ্ঞান, ফিন্যান্স)") },
-                            leadingIcon = {
-                                Icon(Icons.Filled.Search, contentDescription = "বিষয় খুঁজুন")
-                            },
-                            trailingIcon = {
-                                if (searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { searchQuery = "" }) {
-                                        Icon(Icons.Filled.Close, contentDescription = "সার্চ মুছুন")
-                                    }
-                                }
-                            },
-                            singleLine = true,
-                            shape = MaterialTheme.shapes.medium
-                        )
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            filterOptions.forEach { option ->
-                                FilterChip(
-                                    selected = selectedFilter == option,
-                                    onClick = { selectedFilter = option },
-                                    label = { Text(option) }
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Filled.ErrorOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary
+                            )
+                            Text(
+                                text = "আমার সমস্যাসমূহ",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.secondaryContainer
+                        ) {
+                            Text(
+                                text = "${toBanglaDigits(focusProblems.size)}টি মনোযোগ প্রয়োজন",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
                         }
                     }
                 }
 
-                if (filteredSubjects.isEmpty()) {
+                if (focusProblems.isEmpty()) {
                     item {
                         EmptyStateCard(
-                            icon = Icons.AutoMirrored.Filled.MenuBook,
-                            title = "কোনো বিষয় পাওয়া যায়নি",
-                            subtitle = "অন্য নাম দিয়ে খুঁজুন অথবা নিচের '+' বোতাম থেকে নতুন বিষয় যোগ করুন।"
+                            icon = Icons.Filled.CheckCircle,
+                            title = "দারুণ! কোনো আটকে থাকা সমস্যা নেই",
+                            subtitle = "আপনার অধ্যায়গুলোতে টপিক ও যাচাই সুন্দরভাবে সাজানো আছে। আজকের করণীয় তালিকা অনুযায়ী এগিয়ে যান।"
                         )
                     }
                 } else {
-                    items(filteredSubjects, key = { it.subject.id }) { item ->
-                        SubjectCard(
-                            item = item,
-                            onClick = { onOpenSubject(item.subject.id) }
+                    items(focusProblems, key = { it.id }) { problem ->
+                        FocusProblemCard(
+                            item = problem,
+                            onClick = { onOpenChapter(problem.chapterId) }
                         )
                     }
                 }
 
-                item { Spacer(modifier = Modifier.height(72.dp)) }
+                item { Spacer(modifier = Modifier.height(24.dp)) }
             }
         }
     }
 
-    if (showAddSubjectDialog) {
-        AddSubjectDialog(
-            onDismiss = { showAddSubjectDialog = false },
-            onConfirm = { name, paper, category, code ->
-                viewModel.addSubject(name, paper, category, code)
-                showAddSubjectDialog = false
-            }
+    if (showTargetDaysDialog) {
+        TargetDaysDialog(
+            currentTargetDays = targetDays,
+            remainingChaptersCount = remainingChapters,
+            onDismiss = { showTargetDaysDialog = false },
+            onSaveDays = { viewModel.setTargetDays(it) }
         )
-    }
-}
-
-@Composable
-private fun StatMiniPill(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier,
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun QuickNavTile(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier
-            .clip(MaterialTheme.shapes.medium)
-            .clickable(onClick = onClick),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = title,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp)
-            )
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
     }
 }
 
 @Composable
 private fun DailyGuidanceCard(
     guidance: DailyStudyGuidance,
+    targetDays: Int?,
     isAiAvailable: Boolean,
+    providerLabel: String,
     dailyAiInsightState: AiTaskState<String>,
     onSelectIntensity: (DailyIntensity) -> Unit,
+    onOpenTargetDays: () -> Unit,
+    onClearTargetDays: () -> Unit,
     onOpenChapter: (Long) -> Unit,
     onRequestAiInsight: () -> Unit,
     onDismissAiInsight: () -> Unit,
@@ -498,7 +309,7 @@ private fun DailyGuidanceCard(
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
         ),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
     ) {
@@ -507,39 +318,67 @@ private fun DailyGuidanceCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.School,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = "আজ কতটুকু পড়তে হবে",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Filled.School,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = "আজ কী কী করতে হবে",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold
+                )
             }
 
-            // Daily intensity selector (no timers — chapter/topic scope only)
+            // Pace mode chips: either custom Target Days or DailyIntensity presets
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                DailyIntensity.entries.forEach { level ->
+                if (targetDays != null) {
                     FilterChip(
-                        selected = guidance.intensity == level,
-                        onClick = { onSelectIntensity(level) },
-                        label = { Text(level.labelBn) }
+                        selected = true,
+                        onClick = onOpenTargetDays,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Filled.CalendarMonth,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = { Text("${toBanglaDigits(targetDays)} দিনের লক্ষ্য") }
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = onClearTargetDays,
+                        label = { Text("স্বাভাবিক মোড") }
+                    )
+                } else {
+                    DailyIntensity.entries.forEach { level ->
+                        FilterChip(
+                            selected = guidance.intensity == level,
+                            onClick = { onSelectIntensity(level) },
+                            label = { Text(level.labelBn) }
+                        )
+                    }
+                    FilterChip(
+                        selected = false,
+                        onClick = onOpenTargetDays,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Filled.CalendarMonth,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        },
+                        label = { Text("দিন সেট করুন") }
                     )
                 }
             }
@@ -562,7 +401,8 @@ private fun DailyGuidanceCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(MaterialTheme.shapes.medium)
-                        .clickable { onOpenChapter(rec.chapterId) },
+                        .clickable { onOpenChapter(rec.chapterId) }
+                        .testTag("today_task_chapter_${rec.chapterId}"),
                     shape = MaterialTheme.shapes.medium,
                     color = MaterialTheme.colorScheme.surface
                 ) {
@@ -579,14 +419,28 @@ private fun DailyGuidanceCard(
                                 text = "${rec.subjectNameBn} (${rec.paperLabel})",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            if (rec.isBookmarked) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (rec.isBookmarked) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Bookmark,
+                                        contentDescription = "বুকমার্ক করা",
+                                        tint = MaterialTheme.colorScheme.secondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                                 Icon(
-                                    imageVector = Icons.Filled.Bookmark,
-                                    contentDescription = "বুকমার্ক করা",
-                                    tint = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.size(16.dp)
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
@@ -602,11 +456,22 @@ private fun DailyGuidanceCard(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Text(
-                            text = rec.reasonBn,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.tertiary
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.TaskAlt,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = rec.reasonBn,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.tertiary
+                            )
+                        }
                     }
                 }
             }
@@ -627,7 +492,7 @@ private fun DailyGuidanceCard(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("AI পরামর্শ দেখুন (ঐচ্ছিক)")
+                        Text("$providerLabel AI পরামর্শ দেখুন")
                     }
                 } else {
                     TextButton(onClick = onOpenApiKeySettings) {
@@ -637,7 +502,7 @@ private fun DailyGuidanceCard(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("ঐচ্ছিক AI পরামর্শের জন্য API কী সেট করুন")
+                        Text("AI পরামর্শের জন্য API কী সেট করুন")
                     }
                 }
             }
@@ -704,181 +569,85 @@ private fun DailyGuidanceCard(
 }
 
 @Composable
-private fun SubjectCard(
-    item: SubjectWithStats,
+private fun FocusProblemCard(
+    item: FocusProblemItem,
     onClick: () -> Unit
 ) {
+    val badgeBg = when (item.type) {
+        FocusProblemType.PARTIAL_CHAPTER -> MaterialTheme.colorScheme.tertiaryContainer
+        FocusProblemType.BOOKMARKED_PRIORITY -> MaterialTheme.colorScheme.secondaryContainer
+        FocusProblemType.NO_TOPICS -> MaterialTheme.colorScheme.primaryContainer
+        FocusProblemType.UNVERIFIED_SYLLABUS -> MaterialTheme.colorScheme.surfaceVariant
+    }
+    val badgeFg = when (item.type) {
+        FocusProblemType.PARTIAL_CHAPTER -> MaterialTheme.colorScheme.onTertiaryContainer
+        FocusProblemType.BOOKMARKED_PRIORITY -> MaterialTheme.colorScheme.onSecondaryContainer
+        FocusProblemType.NO_TOPICS -> MaterialTheme.colorScheme.onPrimaryContainer
+        FocusProblemType.UNVERIFIED_SYLLABUS -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
             .clickable(onClick = onClick)
-            .testTag("subject_card_${item.subject.id}"),
+            .testTag("problem_card_${item.id}"),
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = item.subject.nameBn,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = badgeBg
                     ) {
-                        PaperBadge(label = item.subject.paperLabel)
                         Text(
-                            text = "${item.subject.category} • ${item.subject.codeLabel}",
+                            text = item.type.labelBn,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = badgeFg,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
+                    Text(
+                        text = "${item.subjectNameBn} (${item.paperLabel})",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
+
                 Text(
-                    text = "${toBanglaDigits(item.progressPercent)}%",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
+                    text = "অধ্যায় ${toBanglaDigits(item.chapterNumber)}: ${item.chapterTitleBn}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = item.detailBn,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-
-            LabeledProgressBar(
-                progress = item.progressFraction,
-                percent = item.progressPercent,
-                label = "অধ্যায়: ${toBanglaDigits(item.completedChapters)}/${toBanglaDigits(item.totalChapters)} • টপিক: ${toBanglaDigits(item.completedTopics)}/${toBanglaDigits(item.totalTopics)}"
+            Spacer(modifier = Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = "অধ্যায় খুলুন",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Filled.Bookmark,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "বুকমার্ক ${toBanglaDigits(item.bookmarkedChapters)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Filled.Description,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "নোট ${toBanglaDigits(item.notesCount)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (item.verifiedChapters > 0) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Filled.CheckCircle,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "যাচাইকৃত ${toBanglaDigits(item.verifiedChapters)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-            }
         }
     }
-}
-
-@Composable
-private fun AddSubjectDialog(
-    onDismiss: () -> Unit,
-    onConfirm: (name: String, paper: String, category: String, code: String) -> Unit
-) {
-    var name by remember { mutableStateOf("") }
-    var paper by remember { mutableStateOf("১ম পত্র") }
-    var category by remember { mutableStateOf("ব্যবসায় শিক্ষা") }
-    var code by remember { mutableStateOf("") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("নতুন বিষয় যোগ করুন") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("বিষয়ের নাম (যেমন: অর্থনীতি)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("১ম পত্র", "২য় পত্র", "আবশ্যিক").forEach { option ->
-                        FilterChip(
-                            selected = paper == option,
-                            onClick = { paper = option },
-                            label = { Text(option) }
-                        )
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("ব্যবসায় শিক্ষা", "আবশ্যিক").forEach { cat ->
-                        FilterChip(
-                            selected = category == cat,
-                            onClick = { category = cat },
-                            label = { Text(cat) }
-                        )
-                    }
-                }
-                OutlinedTextField(
-                    value = code,
-                    onValueChange = { code = it },
-                    label = { Text("বিষয় কোড (ঐচ্ছিক, যেমন: ১০৯)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    if (name.isNotBlank()) {
-                        onConfirm(name, paper, category, code.ifBlank { "কাস্টম" })
-                    }
-                },
-                enabled = name.isNotBlank()
-            ) {
-                Text("সংরক্ষণ করুন")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("বাতিল")
-            }
-        }
-    )
 }

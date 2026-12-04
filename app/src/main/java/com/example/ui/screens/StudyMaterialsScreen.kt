@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,22 +14,29 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ListAlt
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,9 +61,11 @@ import com.example.ui.viewmodel.StudyHubViewModel
 @Composable
 fun StudyMaterialsScreen(
     viewModel: StudyHubViewModel,
-    onBack: () -> Unit,
     onOpenChapter: (Long) -> Unit,
-    onOpenSubject: (Long) -> Unit
+    onOpenSubject: (Long) -> Unit,
+    onOpenSyllabus: () -> Unit,
+    onBack: (() -> Unit)? = null,
+    contentWindowInsets: WindowInsets = WindowInsets.statusBars
 ) {
     val subjects by viewModel.allSubjects.collectAsStateWithLifecycle()
     val subjectsWithStats by viewModel.subjectsWithStats.collectAsStateWithLifecycle()
@@ -72,11 +82,45 @@ fun StudyMaterialsScreen(
     val bookmarkedTopics = remember(topics) { topics.filter { it.isBookmarked } }
 
     Scaffold(
-        contentWindowInsets = WindowInsets.safeDrawing,
+        contentWindowInsets = contentWindowInsets,
         topBar = {
             TopAppBar(
-                navigationIcon = { BackNavigationButton(onClick = onBack) },
-                title = { Text("স্টাডি ম্যাটেরিয়ালস (অফলাইন)") }
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                ),
+                navigationIcon = {
+                    if (onBack != null) {
+                        BackNavigationButton(onClick = onBack)
+                    }
+                },
+                title = {
+                    Column {
+                        Text(
+                            text = "স্টাডি সংগ্রহ (অফলাইন)",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "নোট, বুকমার্ক ও বিষয়ভিত্তিক অগ্রগতি",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                actions = {
+                    TextButton(
+                        onClick = onOpenSyllabus,
+                        modifier = Modifier.testTag("materials_syllabus_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ListAlt,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("সিলেবাস")
+                    }
+                }
             )
         }
     ) { innerPadding ->
@@ -140,7 +184,9 @@ fun StudyMaterialsScreen(
                 // Section Tabs
                 item {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         listOf("নোটসমূহ", "বুকমার্ক", "অগ্রগতি").forEach { tab ->
@@ -267,13 +313,13 @@ fun StudyMaterialsScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(MaterialTheme.shapes.medium)
-                                            .clickable { if (ch != null) onOpenChapter(ch.id) },
+                                            .clickable(enabled = ch != null) { ch?.let { onOpenChapter(it.id) } },
                                         shape = MaterialTheme.shapes.medium,
                                         color = MaterialTheme.colorScheme.surface,
                                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
                                     ) {
                                         Column(modifier = Modifier.padding(14.dp)) {
-                                            if (sub != null && ch != null) {
+                                            if (ch != null && sub != null) {
                                                 Text(
                                                     text = "${sub.nameBn} • অধ্যায় ${toBanglaDigits(ch.chapterNumber)}",
                                                     style = MaterialTheme.typography.labelSmall,

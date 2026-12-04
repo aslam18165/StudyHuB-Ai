@@ -4,6 +4,8 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.core.content.edit
+import com.example.data.local.AiProvider
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,6 +16,12 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+data class ApiKeySnapshot(
+    val isSaved: Boolean = false,
+    val maskedPreview: String = "সংরক্ষিত নয়",
+    val detectedProvider: AiProvider? = null
+)
+
 /**
  * Stores the user-provided API key locally using Android Keystore AES-256-GCM encryption.
  * No API key is ever hardcoded in the APK or saved in plain text SharedPreferences.
@@ -21,46 +29,86 @@ import javax.crypto.spec.GCMParameterSpec
 class SecureApiKeyManager(context: Context) {
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    private val _hasKeyFlow = MutableStateFlow(readDecryptedKey() != null)
-    val hasKeyFlow: StateFlow<Boolean> = _hasKeyFlow.asStateFlow()
+    private val _snapshotFlow = MutableStateFlow(buildSnapshot())
+    val snapshotFlow: StateFlow<ApiKeySnapshot> = _snapshotFlow.asStateFlow()
 
     fun saveApiKey(rawKey: String) {
-        val trimmed = rawKey.trim()
-        if (trimmed.isEmpty()) {
+        val cleaned = sanitizeKey(rawKey)
+        if (cleaned.isEmpty()) {
             clearApiKey()
             return
         }
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
-        val iv = cipher.iv
-        val encrypted = cipher.doFinal(trimmed.toByteArray(StandardCharsets.UTF_8))
 
+        val (iv, encrypted) = encryptWithRecovery(cleaned)
         val ivBase64 = Base64.encodeToString(iv, Base64.NO_WRAP)
         val cipherBase64 = Base64.encodeToString(encrypted, Base64.NO_WRAP)
 
-        prefs.edit()
-            .putString(KEY_IV, ivBase64)
-            .putString(KEY_CIPHER, cipherBase64)
-            .apply()
+        prefs.edit {
+            putString(KEY_IV, ivBase64)
+            putString(KEY_CIPHER, cipherBase64)
+        }
 
-        _hasKeyFlow.value = true
+        _snapshotFlow.value = ApiKeySnapshot(
+            isSaved = true,
+            maskedPreview = formatMasked(cleaned),
+            detectedProvider = detectProviderFromKey(cleaned)
+        )
     }
 
     fun getApiKey(): String? = readDecryptedKey()
 
     fun clearApiKey() {
-        prefs.edit()
-            .remove(KEY_IV)
-            .remove(KEY_CIPHER)
-            .apply()
-        _hasKeyFlow.value = false
+        prefs.edit {
+            remove(KEY_IV)
+            remove(KEY_CIPHER)
+        }
+        _snapshotFlow.value = ApiKeySnapshot(
+            isSaved = false,
+            maskedPreview = "সংরক্ষিত নয়",
+            detectedProvider = null
+        )
     }
 
     fun getMaskedPreview(): String {
         val key = readDecryptedKey() ?: return "সংরক্ষিত নয়"
+        return formatMasked(key)
+    }
+
+    private fun buildSnapshot(): ApiKeySnapshot {
+        val key = readDecryptedKey()
+        return if (key != null) {
+            ApiKeySnapshot(
+                isSaved = true,
+                maskedPreview = formatMasked(key),
+                detectedProvider = detectProviderFromKey(key)
+            )
+        } else {
+            ApiKeySnapshot(
+                isSaved = false,
+                maskedPreview = "সংরক্ষিত নয়",
+                detectedProvider = null
+            )
+        }
+    }
+
+    private fun formatMasked(key: String): String {
         return when {
             key.length <= 8 -> "•".repeat(key.length)
-            else -> "${key.take(4)}${"•".repeat(8)}${key.takeLast(4)}"
+            else -> "${key.take(6)}${"•".repeat(6)}${key.takeLast(4)}"
+        }
+    }
+
+    private fun encryptWithRecovery(plainText: String): Pair<ByteArray, ByteArray> {
+        val bytes = plainText.toByteArray(StandardCharsets.UTF_8)
+        return try {
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
+            cipher.iv to cipher.doFinal(bytes)
+        } catch (_: Exception) {
+            deleteSecretKeyQuietly()
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
+            cipher.iv to cipher.doFinal(bytes)
         }
     }
 
@@ -70,18 +118,32 @@ class SecureApiKeyManager(context: Context) {
         return try {
             val iv = Base64.decode(ivBase64, Base64.NO_WRAP)
             val encrypted = Base64.decode(cipherBase64, Base64.NO_WRAP)
+            val secretKey = getExistingSecretKey() ?: return null
             val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), GCMParameterSpec(128, iv))
-            String(cipher.doFinal(encrypted), StandardCharsets.UTF_8).takeIf { it.isNotBlank() }
+            cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(128, iv))
+            sanitizeKey(String(cipher.doFinal(encrypted), StandardCharsets.UTF_8))
+                .takeIf { it.isNotBlank() }
         } catch (_: Exception) {
             null
         }
     }
 
-    private fun getOrCreateSecretKey(): SecretKey {
+    private fun getExistingSecretKey(): SecretKey? {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
-        if (existing != null) return existing
+        return keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+    }
+
+    private fun deleteSecretKeyQuietly() {
+        runCatching {
+            val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            if (keyStore.containsAlias(KEY_ALIAS)) {
+                keyStore.deleteEntry(KEY_ALIAS)
+            }
+        }
+    }
+
+    private fun getOrCreateSecretKey(): SecretKey {
+        getExistingSecretKey()?.let { return it }
 
         val keyGenerator = KeyGenerator.getInstance(
             KeyProperties.KEY_ALGORITHM_AES,
@@ -106,5 +168,26 @@ class SecureApiKeyManager(context: Context) {
         private const val KEY_IV = "encrypted_key_iv"
         private const val KEY_CIPHER = "encrypted_key_payload"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
+
+        fun sanitizeKey(raw: String): String {
+            return raw.filterNot { it == '\n' || it == '\r' }
+                .trim()
+                .trim('"', '\'', '`')
+                .trim()
+                .removePrefix("Bearer ")
+                .removePrefix("bearer ")
+                .trim()
+                .trim('"', '\'', '`')
+                .trim()
+        }
+
+        fun detectProviderFromKey(rawKey: String): AiProvider {
+            val key = sanitizeKey(rawKey)
+            return when {
+                key.startsWith("sk-", ignoreCase = true) -> AiProvider.OPENAI
+                key.startsWith("AIza") -> AiProvider.GEMINI
+                else -> AiProvider.GEMINI
+            }
+        }
     }
 }

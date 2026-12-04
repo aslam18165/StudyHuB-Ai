@@ -64,6 +64,64 @@ interface StudyDao {
     @Query("UPDATE chapters SET isCompleted = :isCompleted WHERE id = :chapterId")
     suspend fun setChapterCompleted(chapterId: Long, isCompleted: Boolean)
 
+    @Query("UPDATE syllabus_topics SET isCompleted = :isCompleted WHERE chapterId = :chapterId")
+    suspend fun setTopicsCompletedByChapter(chapterId: Long, isCompleted: Boolean)
+
+    @Query("SELECT chapterId FROM syllabus_topics WHERE id = :topicId LIMIT 1")
+    suspend fun getChapterIdForTopic(topicId: Long): Long?
+
+    @Query("SELECT COUNT(*) FROM syllabus_topics WHERE chapterId = :chapterId")
+    suspend fun countTopicsByChapter(chapterId: Long): Int
+
+    @Query("SELECT COUNT(*) FROM syllabus_topics WHERE chapterId = :chapterId AND isCompleted = 0")
+    suspend fun countIncompleteTopicsByChapter(chapterId: Long): Int
+
+    @Transaction
+    suspend fun setChapterCompletedCascade(chapterId: Long, isCompleted: Boolean) {
+        setChapterCompleted(chapterId, isCompleted)
+        setTopicsCompletedByChapter(chapterId, isCompleted)
+    }
+
+    @Transaction
+    suspend fun setTopicCompletedAndSyncChapter(topicId: Long, isCompleted: Boolean) {
+        setTopicCompleted(topicId, isCompleted)
+        val chapterId = getChapterIdForTopic(topicId) ?: return
+        syncChapterCompletionWithTopics(chapterId)
+    }
+
+    @Transaction
+    suspend fun insertTopicAndSyncChapter(topic: SyllabusTopicEntity): Long {
+        val id = insertTopic(topic)
+        if (!topic.isCompleted) {
+            setChapterCompleted(topic.chapterId, false)
+        }
+        return id
+    }
+
+    @Transaction
+    suspend fun deleteTopicAndSyncChapter(topicId: Long) {
+        val chapterId = getChapterIdForTopic(topicId)
+        deleteTopicById(topicId)
+        if (chapterId != null) {
+            val total = countTopicsByChapter(chapterId)
+            if (total > 0) {
+                syncChapterCompletionWithChapter(chapterId)
+            }
+        }
+    }
+
+    private suspend fun syncChapterCompletionWithTopics(chapterId: Long) {
+        val total = countTopicsByChapter(chapterId)
+        if (total > 0) {
+            val incomplete = countIncompleteTopicsByChapter(chapterId)
+            setChapterCompleted(chapterId, incomplete == 0)
+        }
+    }
+
+    private suspend fun syncChapterCompletionWithChapter(chapterId: Long) {
+        syncChapterCompletionWithTopics(chapterId)
+    }
+
     @Query("UPDATE chapters SET isBookmarked = :isBookmarked WHERE id = :chapterId")
     suspend fun setChapterBookmarked(chapterId: Long, isBookmarked: Boolean)
 
@@ -104,6 +162,9 @@ interface StudyDao {
     suspend fun insertTopicsForChapter(chapterId: Long, topics: List<SyllabusTopicEntity>) {
         if (topics.isNotEmpty()) {
             insertTopics(topics)
+            if (topics.any { !it.isCompleted }) {
+                setChapterCompleted(chapterId, false)
+            }
         }
     }
 }

@@ -83,19 +83,21 @@ fun ChapterDetailsScreen(
 ) {
     val details by viewModel.observeChapterDetails(chapterId).collectAsStateWithLifecycle(initialValue = null)
     val apiKeyStatus by viewModel.apiKeyStatus.collectAsStateWithLifecycle()
-    val chapterAiDraftState by viewModel.chapterAiDraftState.collectAsStateWithLifecycle()
+    val chapterAiDraftScoped by viewModel.chapterAiDraftState.collectAsStateWithLifecycle()
+    val chapterAiDraftState = chapterAiDraftScoped.stateFor(chapterId)
     val allChapters by viewModel.allChapters.collectAsStateWithLifecycle()
     val allTopics by viewModel.allTopics.collectAsStateWithLifecycle()
-    val chapterSuggestionState by viewModel.chapterSuggestionState.collectAsStateWithLifecycle()
+    val chapterSuggestionScoped by viewModel.chapterSuggestionState.collectAsStateWithLifecycle()
 
     var noteDraft by remember(chapterId) { mutableStateOf("") }
     var noteInitialized by remember(chapterId) { mutableStateOf(false) }
-    var noteSavedFeedback by remember { mutableStateOf(false) }
+    var noteSavedFeedback by remember(chapterId) { mutableStateOf(false) }
     var showAddTopicDialog by remember { mutableStateOf(false) }
     var showDeleteChapterConfirm by remember { mutableStateOf(false) }
-    var aiDraftEditable by remember { mutableStateOf("") }
+    var isDeleting by remember(chapterId) { mutableStateOf(false) }
+    var aiDraftEditable by remember(chapterId) { mutableStateOf("") }
 
-    LaunchedEffect(details?.chapter?.noteText) {
+    LaunchedEffect(chapterId, details?.chapter?.noteText) {
         val current = details?.chapter?.noteText
         if (current != null && !noteInitialized) {
             noteDraft = current
@@ -105,7 +107,7 @@ fun ChapterDetailsScreen(
 
     LaunchedEffect(chapterAiDraftState) {
         if (chapterAiDraftState is AiTaskState.Success) {
-            aiDraftEditable = (chapterAiDraftState as AiTaskState.Success<String>).data
+            aiDraftEditable = chapterAiDraftState.data
         }
     }
 
@@ -170,7 +172,9 @@ fun ChapterDetailsScreen(
                     .padding(innerPadding),
                 contentAlignment = Alignment.Center
             ) {
-                CircularProgressIndicator()
+                if (!isDeleting) {
+                    CircularProgressIndicator()
+                }
             }
             return@Scaffold
         }
@@ -528,8 +532,9 @@ fun ChapterDetailsScreen(
             subjectChapters = subjectChapters,
             allTopics = allTopics,
             isAiAvailable = apiKeyStatus.isSaved && !apiKeyStatus.preferOfflineMode,
+            isOnline = viewModel.isOnline(),
             preferOfflineMode = apiKeyStatus.preferOfflineMode,
-            chapterSuggestionState = chapterSuggestionState,
+            chapterSuggestionState = chapterSuggestionScoped.stateFor(currentDetails.subject.id),
             onDismiss = {
                 viewModel.clearChapterSuggestions()
                 showAddTopicDialog = false
@@ -548,7 +553,7 @@ fun ChapterDetailsScreen(
                 viewModel.requestChapterSuggestions(currentDetails.subject, subjectChapters, hint)
             },
             onToggleChapterDraftSelection = { draftId ->
-                viewModel.toggleChapterDraftSelection(draftId)
+                viewModel.toggleChapterDraftSelection(currentDetails.subject.id, draftId)
             },
             onApproveSelectedChapters = {
                 viewModel.approveAndSaveChapterDrafts(currentDetails.subject.id)
@@ -572,6 +577,7 @@ fun ChapterDetailsScreen(
             confirmButton = {
                 Button(
                     onClick = {
+                        isDeleting = true
                         showDeleteChapterConfirm = false
                         viewModel.deleteChapter(chapterId)
                         onBack()

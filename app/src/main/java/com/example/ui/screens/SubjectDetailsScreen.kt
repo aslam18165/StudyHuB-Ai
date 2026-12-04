@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ListAlt
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -33,7 +34,6 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.ListAlt
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -98,7 +98,8 @@ fun SubjectDetailsScreen(
     val chapters by viewModel.observeChaptersForSubject(subjectId).collectAsStateWithLifecycle(initialValue = emptyList())
     val allTopics by viewModel.allTopics.collectAsStateWithLifecycle()
     val apiKeyStatus by viewModel.apiKeyStatus.collectAsStateWithLifecycle()
-    val chapterSuggestionState by viewModel.chapterSuggestionState.collectAsStateWithLifecycle()
+    val chapterSuggestionScoped by viewModel.chapterSuggestionState.collectAsStateWithLifecycle()
+    val chapterSuggestionState = chapterSuggestionScoped.stateFor(subjectId)
 
     var searchQuery by remember { mutableStateOf("") }
     var showAddChapterSheet by remember { mutableStateOf(false) }
@@ -112,11 +113,20 @@ fun SubjectDetailsScreen(
         }
     }
 
+    val subjectTopics = remember(chapters, allTopics) {
+        val chapterIds = chapters.map { it.id }.toSet()
+        allTopics.filter { it.chapterId in chapterIds }
+    }
     val completedCount = chapters.count { it.isCompleted }
+    val completedTopicCount = subjectTopics.count { it.isCompleted }
     val bookmarkedCount = chapters.count { it.isBookmarked }
     val notesCount = chapters.count { it.noteText.isNotBlank() }
-    val progressFraction = if (chapters.isEmpty()) 0f else completedCount.toFloat() / chapters.size
-    val progressPercent = (progressFraction * 100f).toInt()
+    val progressFraction = when {
+        subjectTopics.isNotEmpty() -> completedTopicCount.toFloat() / subjectTopics.size.toFloat()
+        chapters.isNotEmpty() -> completedCount.toFloat() / chapters.size.toFloat()
+        else -> 0f
+    }
+    val progressPercent = (progressFraction * 100f).toInt().coerceIn(0, 100)
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -218,7 +228,7 @@ fun SubjectDetailsScreen(
                                         .weight(1f)
                                         .testTag("subject_to_syllabus_button")
                                 ) {
-                                    Icon(Icons.Filled.ListAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.AutoMirrored.Filled.ListAlt, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("বিস্তারিত সিলেবাস")
                                 }
@@ -317,7 +327,7 @@ fun SubjectDetailsScreen(
                 }
             },
             onToggleDraftSelection = { draftId ->
-                viewModel.toggleChapterDraftSelection(draftId)
+                viewModel.toggleChapterDraftSelection(subjectId, draftId)
             },
             onApproveSelectedDrafts = {
                 viewModel.approveAndSaveChapterDrafts(subjectId)
@@ -480,7 +490,7 @@ private fun AddChapterBottomSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedMode by remember { mutableIntStateOf(0) } // 0 = Manual, 1 = AI Suggest
-    var numberText by remember { mutableStateOf(suggestedNumber.toString()) }
+    var numberText by remember(subject?.id, suggestedNumber) { mutableStateOf(suggestedNumber.toString()) }
     var title by remember { mutableStateOf("") }
     var summary by remember { mutableStateOf("") }
     var aiHint by remember { mutableStateOf("") }

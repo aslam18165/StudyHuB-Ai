@@ -21,11 +21,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ListAlt
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.ListAlt
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -37,6 +39,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -79,7 +82,7 @@ fun SyllabusScreen(
     val allChapters by viewModel.allChapters.collectAsStateWithLifecycle()
     val allTopics by viewModel.allTopics.collectAsStateWithLifecycle()
     val apiKeyStatus by viewModel.apiKeyStatus.collectAsStateWithLifecycle()
-    val syllabusDraftState by viewModel.syllabusAiDraftState.collectAsStateWithLifecycle()
+    val syllabusDraftScoped by viewModel.syllabusAiDraftState.collectAsStateWithLifecycle()
 
     var selectedSubjectId by remember { mutableLongStateOf(initialSubjectId ?: 0L) }
     var selectedChapterId by remember { mutableLongStateOf(0L) }
@@ -87,8 +90,12 @@ fun SyllabusScreen(
     var chapterHintInput by remember { mutableStateOf("") }
     var showManualTopicDialog by remember { mutableStateOf(false) }
 
+    val syllabusDraftState = syllabusDraftScoped.stateFor(selectedSubjectId)
+
     LaunchedEffect(subjects) {
-        if (selectedSubjectId == 0L && subjects.isNotEmpty()) {
+        if (subjects.isEmpty()) {
+            selectedSubjectId = 0L
+        } else if (subjects.none { it.id == selectedSubjectId }) {
             selectedSubjectId = subjects.first().id
         }
     }
@@ -174,18 +181,26 @@ fun SyllabusScreen(
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("বিষয় নির্বাচন করুন", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            subjects.forEach { subject ->
-                                FilterChip(
-                                    selected = subject.id == selectedSubjectId,
-                                    onClick = { selectedSubjectId = subject.id },
-                                    label = { Text("${subject.nameBn} (${subject.paperLabel})") }
-                                )
+                        if (subjects.isEmpty()) {
+                            EmptyStateCard(
+                                icon = Icons.AutoMirrored.Filled.MenuBook,
+                                title = "কোনো বিষয় তালিকাভুক্ত নেই",
+                                subtitle = "হোম বা বিষয় তালিকা থেকে আপনার HSC বিষয় যোগ করুন।"
+                            )
+                        } else {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                subjects.forEach { subject ->
+                                    FilterChip(
+                                        selected = subject.id == selectedSubjectId,
+                                        onClick = { selectedSubjectId = subject.id },
+                                        label = { Text("${subject.nameBn} (${subject.paperLabel})") }
+                                    )
+                                }
                             }
                         }
                     }
@@ -300,8 +315,10 @@ fun SyllabusScreen(
                                     SyllabusDraftReviewBox(
                                         drafts = state.data,
                                         canSave = selectedChapterId != 0L,
-                                        onToggleSelect = { viewModel.toggleDraftItemSelection(it) },
-                                        onApproveAndSave = { viewModel.approveAndSaveSyllabusDrafts(selectedChapterId) },
+                                        onToggleSelect = { viewModel.toggleDraftItemSelection(selectedSubjectId, it) },
+                                        onApproveAndSave = {
+                                            viewModel.approveAndSaveSyllabusDrafts(selectedSubjectId, selectedChapterId)
+                                        },
                                         onDiscard = { viewModel.clearSyllabusAiDraft() }
                                     )
                                 }
@@ -321,7 +338,9 @@ fun SyllabusScreen(
                 // Filter Tabs for Existing Topics
                 item {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -338,7 +357,7 @@ fun SyllabusScreen(
                 if (filteredTopics.isEmpty()) {
                     item {
                         EmptyStateCard(
-                            icon = Icons.Filled.ListAlt,
+                            icon = Icons.AutoMirrored.Filled.ListAlt,
                             title = "এই ফিল্টারে কোনো সিলেবাস আইটেম নেই",
                             subtitle = "'নিজে যোগ করুন' অথবা AI খসড়া অনুমোদন করে সিলেবাস আইটেম যুক্ত করুন।"
                         )
@@ -381,13 +400,22 @@ fun SyllabusScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     VerificationBadge(status = topic.verificationStatus)
-                                    if (topic.verificationStatus != VerificationStatus.USER_VERIFIED) {
-                                        TextButton(
-                                            onClick = { viewModel.markTopicVerified(topic.id, true) }
-                                        ) {
-                                            Icon(Icons.Filled.Verified, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text("যাচাইকৃত করুন")
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (topic.verificationStatus != VerificationStatus.USER_VERIFIED) {
+                                            TextButton(
+                                                onClick = { viewModel.markTopicVerified(topic.id, true) }
+                                            ) {
+                                                Icon(Icons.Filled.Verified, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("যাচাইকৃত করুন")
+                                            }
+                                        }
+                                        IconButton(onClick = { viewModel.deleteTopic(topic.id) }) {
+                                            Icon(
+                                                imageVector = Icons.Filled.DeleteOutline,
+                                                contentDescription = "টপিক মুছুন",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
                                         }
                                     }
                                 }

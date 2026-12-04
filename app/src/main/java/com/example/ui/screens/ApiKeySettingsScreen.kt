@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,7 +18,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.DeleteForever
@@ -34,6 +37,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +62,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.local.AiProvider
+import com.example.data.security.SecureApiKeyManager
 import com.example.ui.components.BackNavigationButton
 import com.example.ui.viewmodel.AiTaskState
 import com.example.ui.viewmodel.StudyHubViewModel
@@ -76,12 +82,22 @@ fun ApiKeySettingsScreen(
     var feedbackBanner by remember { mutableStateOf<String?>(null) }
     var showClearConfirm by remember { mutableStateOf(false) }
 
+    val cleanedInput = remember(keyInput) { SecureApiKeyManager.sanitizeKey(keyInput) }
+    val detectedLabel = remember(cleanedInput, apiKeyStatus.selectedProvider) {
+        if (cleanedInput.isEmpty()) null
+        else when (apiKeyStatus.selectedProvider) {
+            AiProvider.OPENAI -> "OpenAI (ChatGPT)"
+            AiProvider.GEMINI -> "Google Gemini"
+            AiProvider.AUTO -> SecureApiKeyManager.detectProviderFromKey(cleanedInput).shortLabel
+        }
+    }
+
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             TopAppBar(
                 navigationIcon = { BackNavigationButton(onClick = onBack) },
-                title = { Text("API কী ও অফলাইন সেটিংস") }
+                title = { Text("API কী ও AI সেটিংস") }
             )
         }
     ) { innerPadding ->
@@ -103,7 +119,7 @@ fun ApiKeySettingsScreen(
                     Card(
                         shape = MaterialTheme.shapes.large,
                         colors = CardDefaults.cardColors(
-                            containerColor = if (apiKeyStatus.isSaved) {
+                            containerColor = if (apiKeyStatus.isSaved && !apiKeyStatus.preferOfflineMode) {
                                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
                             } else {
                                 MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
@@ -125,7 +141,11 @@ fun ApiKeySettingsScreen(
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                                 Text(
-                                    text = if (apiKeyStatus.isSaved) "API কী সংরক্ষিত রয়েছে" else "কোনো API কী সংরক্ষিত নেই",
+                                    text = if (apiKeyStatus.isSaved) {
+                                        "API কী সংরক্ষিত (${apiKeyStatus.activeProviderLabel})"
+                                    } else {
+                                        "কোনো API কী সংরক্ষিত নেই"
+                                    },
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -135,10 +155,63 @@ fun ApiKeySettingsScreen(
                                 style = MaterialTheme.typography.bodyMedium
                             )
                             Text(
-                                text = "সংরক্ষণ পদ্ধতি: Android Keystore (AES-256-GCM এনক্রিপ্টেড লোকাল স্টোরেজ)। অ্যাপের সোর্স কোড বা APK-তে কোনো কী হার্ডকোড করা নেই।",
+                                text = "Google Gemini (AIza...) এবং OpenAI (sk-...) — উভয় API কী সমর্থিত। কী সরাসরি ডিভাইসে Android Keystore AES-256-GCM এনক্রিপশনে সংরক্ষিত থাকে।",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        }
+                    }
+                }
+
+                // AI Provider Selector (Auto / OpenAI / Gemini)
+                item {
+                    Card(
+                        shape = MaterialTheme.shapes.medium,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = "AI প্রোভাইডার নির্বাচন",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Text(
+                                text = "স্বয়ংক্রিয় রাখলে sk-... কী OpenAI হিসেবে এবং AIza... কী Gemini হিসেবে কাজ করবে।",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                AiProvider.entries.forEach { provider ->
+                                    FilterChip(
+                                        selected = apiKeyStatus.selectedProvider == provider,
+                                        onClick = {
+                                            viewModel.setAiProvider(provider)
+                                            viewModel.resetKeyTestState()
+                                        },
+                                        label = { Text(provider.labelBn) },
+                                        modifier = Modifier.testTag("provider_chip_${provider.name}")
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -174,7 +247,7 @@ fun ApiKeySettingsScreen(
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
-                                        text = "চালু থাকলে কোনো AI বা নেটওয়ার্ক কল হবে না; সবকিছু SQLite এবং নিয়মভিত্তিক অফলাইন গাইড দিয়ে চলবে।",
+                                        text = "চালু থাকলে কোনো AI বা নেটওয়ার্ক কল হবে না; সবকিছু SQLite এবং অফলাইন গাইড দিয়ে চলবে।",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -183,7 +256,10 @@ fun ApiKeySettingsScreen(
                             Spacer(modifier = Modifier.width(10.dp))
                             Switch(
                                 checked = apiKeyStatus.preferOfflineMode,
-                                onCheckedChange = { viewModel.setPreferOfflineMode(it) },
+                                onCheckedChange = {
+                                    feedbackBanner = null
+                                    viewModel.setPreferOfflineMode(it)
+                                },
                                 modifier = Modifier.testTag("offline_mode_switch")
                             )
                         }
@@ -202,7 +278,7 @@ fun ApiKeySettingsScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Text(
-                                text = if (apiKeyStatus.isSaved) "API কী পরিবর্তন বা পরীক্ষা করুন" else "নতুন Gemini API কী যোগ করুন",
+                                text = if (apiKeyStatus.isSaved) "API কী পরিবর্তন বা পরীক্ষা করুন" else "OpenAI অথবা Gemini API কী যোগ করুন",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -217,8 +293,8 @@ fun ApiKeySettingsScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("api_key_input"),
-                                label = { Text("আপনার Gemini API কী লিখুন") },
-                                placeholder = { Text("AIza...") },
+                                label = { Text("OpenAI (sk-...) বা Gemini (AIza...) API কী") },
+                                placeholder = { Text("sk-... অথবা AIza...") },
                                 singleLine = true,
                                 visualTransformation = if (showRawKey) {
                                     VisualTransformation.None
@@ -235,6 +311,14 @@ fun ApiKeySettingsScreen(
                                 }
                             )
 
+                            if (detectedLabel != null) {
+                                Text(
+                                    text = "ব্যবহৃত প্রোভাইডার: $detectedLabel",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -243,19 +327,26 @@ fun ApiKeySettingsScreen(
                                     onClick = {
                                         viewModel.saveApiKey(keyInput)
                                         keyInput = ""
-                                        feedbackBanner = "API কী নিরাপদ এনক্রিপ্টেড স্টোরেজে সংরক্ষিত হয়েছে।"
+                                        feedbackBanner = "API কী নিরাপদ এনক্রিপ্টেড স্টোরেজে সংরক্ষিত এবং সক্রিয় হয়েছে।"
                                     },
-                                    enabled = keyInput.isNotBlank(),
+                                    enabled = cleanedInput.isNotEmpty(),
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("save_api_key_button")
                                 ) {
-                                    Text(if (apiKeyStatus.isSaved) "আপডেট করুন" else "সংরক্ষণ করুন")
+                                    Text(if (apiKeyStatus.isSaved) "আপডেট ও সক্রিয়" else "সংরক্ষণ ও সক্রিয়")
                                 }
 
                                 OutlinedButton(
-                                    onClick = { viewModel.testApiKey(keyInput.takeIf { it.isNotBlank() }) },
-                                    enabled = keyInput.isNotBlank() || apiKeyStatus.isSaved,
+                                    onClick = {
+                                        feedbackBanner = null
+                                        viewModel.testApiKey(
+                                            inputKey = keyInput.takeIf { cleanedInput.isNotEmpty() },
+                                            providerOverride = apiKeyStatus.selectedProvider
+                                        )
+                                    },
+                                    enabled = (cleanedInput.isNotEmpty() || apiKeyStatus.isSaved) &&
+                                        keyTestState !is AiTaskState.Loading,
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("test_api_key_button")
@@ -404,7 +495,7 @@ fun ApiKeySettingsScreen(
                             }
                             Text(
                                 text = "• এই অ্যাপে কোনো ব্যাকএন্ড সার্ভার বা ক্লাউড সিঙ্ক নেই। আপনার দেওয়া কী কেবল আপনার ডিভাইসেই এনক্রিপ্ট হয়ে থাকে।\n" +
-                                    "• সরাসরি ডিভাইস থেকে API কল করলে ব্যবহারকারীর নিজের কী ডিভাইস-লেভেলে ব্যবহৃত হয়—তাই আপনার ব্যক্তিগত কী কারো সাথে শেয়ার করবেন না এবং সন্দেহজনক ডিভাইসে ব্যবহার এড়িয়ে চলুন।\n" +
+                                    "• সরাসরি ডিভাইস থেকে OpenAI/Gemini API কল করলে আপনার ব্যক্তিগত কী ক্লায়েন্ট-সাইডে ব্যবহৃত হয়—তাই কী কারো সাথে শেয়ার করবেন না।\n" +
                                     "• সর্বজনীন বা বাণিজ্যিক রিলিজের জন্য নিজস্ব কীয়ের বদলে সুরক্ষিত ব্যাকএন্ড প্রক্সি ব্যবহার করা উত্তম।",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant

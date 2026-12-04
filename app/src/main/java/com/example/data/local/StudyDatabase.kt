@@ -8,6 +8,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 @Database(
     entities = [
@@ -24,6 +26,7 @@ abstract class StudyDatabase : RoomDatabase() {
     companion object {
         @Volatile
         private var INSTANCE: StudyDatabase? = null
+        private val seedMutex = Mutex()
 
         fun getInstance(context: Context): StudyDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -41,7 +44,7 @@ abstract class StudyDatabase : RoomDatabase() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)
                         CoroutineScope(Dispatchers.IO).launch {
-                            seedInitialDataIfEmpty(getInstance(context).studyDao())
+                            ensureSeeded(getInstance(context).studyDao())
                         }
                     }
                 })
@@ -49,8 +52,10 @@ abstract class StudyDatabase : RoomDatabase() {
         }
 
         suspend fun ensureSeeded(dao: StudyDao) {
-            if (dao.getSubjectCount() == 0) {
-                seedInitialDataIfEmpty(dao)
+            seedMutex.withLock {
+                if (dao.getSubjectCount() == 0) {
+                    seedInitialDataIfEmpty(dao)
+                }
             }
         }
 

@@ -3,12 +3,14 @@ package com.example.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.data.local.AiProvider
 import com.example.data.local.ApiKeyStatus
 import com.example.data.local.ChapterDraftItem
 import com.example.data.local.ChapterEntity
 import com.example.data.local.ChapterWithDetails
 import com.example.data.local.DailyIntensity
 import com.example.data.local.DailyStudyGuidance
+import com.example.data.local.FocusProblemItem
 import com.example.data.local.StudySummaryStats
 import com.example.data.local.SubjectEntity
 import com.example.data.local.SubjectWithStats
@@ -17,6 +19,7 @@ import com.example.data.local.SyllabusTopicEntity
 import com.example.data.local.ThemeMode
 import com.example.data.local.VerificationStatus
 import com.example.data.repository.StudyRepository
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -30,6 +33,13 @@ sealed interface AiTaskState<out T> {
     data object Loading : AiTaskState<Nothing>
     data class Success<T>(val data: T) : AiTaskState<T>
     data class Error(val message: String) : AiTaskState<Nothing>
+}
+
+data class ScopedAiState<out T>(
+    val targetId: Long = -1L,
+    val state: AiTaskState<T> = AiTaskState.Idle
+) {
+    fun stateFor(id: Long): AiTaskState<T> = if (targetId == id) state else AiTaskState.Idle
 }
 
 class StudyHubViewModel(private val repository: StudyRepository) : ViewModel() {
@@ -50,6 +60,12 @@ class StudyHubViewModel(private val repository: StudyRepository) : ViewModel() {
         viewModelScope,
         SharingStarted.WhileSubscribed(5000),
         DailyIntensity.BALANCED
+    )
+
+    val targetDays: StateFlow<Int?> = repository.targetDays.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        null
     )
 
     val apiKeyStatus: StateFlow<ApiKeyStatus> = repository.apiKeyStatus.stateIn(
@@ -102,20 +118,32 @@ class StudyHubViewModel(private val repository: StudyRepository) : ViewModel() {
         )
     )
 
+    val focusProblems: StateFlow<List<FocusProblemItem>> = repository.focusProblems.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        emptyList()
+    )
+
     private val _keyTestState = MutableStateFlow<AiTaskState<String>>(AiTaskState.Idle)
     val keyTestState: StateFlow<AiTaskState<String>> = _keyTestState.asStateFlow()
 
     private val _dailyAiInsightState = MutableStateFlow<AiTaskState<String>>(AiTaskState.Idle)
     val dailyAiInsightState: StateFlow<AiTaskState<String>> = _dailyAiInsightState.asStateFlow()
 
-    private val _chapterAiDraftState = MutableStateFlow<AiTaskState<String>>(AiTaskState.Idle)
-    val chapterAiDraftState: StateFlow<AiTaskState<String>> = _chapterAiDraftState.asStateFlow()
+    private val _chapterAiDraftState = MutableStateFlow<ScopedAiState<String>>(ScopedAiState())
+    val chapterAiDraftState: StateFlow<ScopedAiState<String>> = _chapterAiDraftState.asStateFlow()
 
-    private val _syllabusAiDraftState = MutableStateFlow<AiTaskState<List<SyllabusDraftItem>>>(AiTaskState.Idle)
-    val syllabusAiDraftState: StateFlow<AiTaskState<List<SyllabusDraftItem>>> = _syllabusAiDraftState.asStateFlow()
+    private val _syllabusAiDraftState = MutableStateFlow<ScopedAiState<List<SyllabusDraftItem>>>(ScopedAiState())
+    val syllabusAiDraftState: StateFlow<ScopedAiState<List<SyllabusDraftItem>>> = _syllabusAiDraftState.asStateFlow()
 
-    private val _chapterSuggestionState = MutableStateFlow<AiTaskState<List<ChapterDraftItem>>>(AiTaskState.Idle)
-    val chapterSuggestionState: StateFlow<AiTaskState<List<ChapterDraftItem>>> = _chapterSuggestionState.asStateFlow()
+    private val _chapterSuggestionState = MutableStateFlow<ScopedAiState<List<ChapterDraftItem>>>(ScopedAiState())
+    val chapterSuggestionState: StateFlow<ScopedAiState<List<ChapterDraftItem>>> = _chapterSuggestionState.asStateFlow()
+
+    private var keyTestJob: Job? = null
+    private var dailyInsightJob: Job? = null
+    private var chapterDraftJob: Job? = null
+    private var syllabusDraftJob: Job? = null
+    private var chapterSuggestionJob: Job? = null
 
     fun observeSubject(subjectId: Long): Flow<SubjectEntity?> = repository.observeSubject(subjectId)
 
@@ -144,8 +172,16 @@ class StudyHubViewModel(private val repository: StudyRepository) : ViewModel() {
         viewModelScope.launch { repository.setDailyIntensity(intensity) }
     }
 
+    fun setTargetDays(days: Int?) {
+        viewModelScope.launch { repository.setTargetDays(days) }
+    }
+
     fun setPreferOfflineMode(enabled: Boolean) {
         viewModelScope.launch { repository.setPreferOfflineMode(enabled) }
+    }
+
+    fun setAiProvider(provider: AiProvider) {
+        viewModelScope.launch { repository.setAiProvider(provider) }
     }
 
     fun isOnline(): Boolean = repository.isOnline()
@@ -160,6 +196,12 @@ class StudyHubViewModel(private val repository: StudyRepository) : ViewModel() {
     fun deleteSubject(subjectId: Long) {
         viewModelScope.launch {
             repository.deleteSubject(subjectId)
+            if (_syllabusAiDraftState.value.targetId == subjectId) {
+                clearSyllabusAiDraft()
+            }
+            if (_chapterSuggestionState.value.targetId == subjectId) {
+                clearChapterSuggestions()
+            }
         }
     }
 
@@ -190,7 +232,12 @@ class StudyHubViewModel(private val repository: StudyRepository) : ViewModel() {
     }
 
     fun deleteChapter(chapterId: Long) {
-        viewModelScope.launch { repository.deleteChapter(chapterId) }
+        viewModelScope.launch {
+            repository.deleteChapter(chapterId)
+            if (_chapterAiDraftState.value.targetId == chapterId) {
+                clearChapterAiDraft()
+            }
+        }
     }
 
     fun addVerifiedTopic(chapterId: Long, titleBn: String, subtopicsText: String) {
@@ -221,19 +268,24 @@ class StudyHubViewModel(private val repository: StudyRepository) : ViewModel() {
 
     // API Key Actions
     fun saveApiKey(rawKey: String) {
-        repository.saveApiKey(rawKey)
-        _keyTestState.value = AiTaskState.Idle
+        viewModelScope.launch {
+            repository.saveApiKeyAndEnableAi(rawKey)
+            keyTestJob?.cancel()
+            _keyTestState.value = AiTaskState.Idle
+        }
     }
 
     fun clearApiKey() {
         repository.clearApiKey()
+        keyTestJob?.cancel()
         _keyTestState.value = AiTaskState.Idle
     }
 
-    fun testApiKey(inputKey: String? = null) {
-        viewModelScope.launch {
+    fun testApiKey(inputKey: String? = null, providerOverride: AiProvider? = null) {
+        keyTestJob?.cancel()
+        keyTestJob = viewModelScope.launch {
             _keyTestState.value = AiTaskState.Loading
-            val result = repository.testSavedOrInputApiKey(inputKey)
+            val result = repository.testSavedOrInputApiKey(inputKey, providerOverride)
             _keyTestState.value = result.fold(
                 onSuccess = { AiTaskState.Success(it) },
                 onFailure = { AiTaskState.Error(it.message ?: "সংযোগ পরীক্ষা ব্যর্থ হয়েছে।") }
@@ -242,6 +294,7 @@ class StudyHubViewModel(private val repository: StudyRepository) : ViewModel() {
     }
 
     fun resetKeyTestState() {
+        keyTestJob?.cancel()
         _keyTestState.value = AiTaskState.Idle
     }
 
@@ -260,7 +313,8 @@ class StudyHubViewModel(private val repository: StudyRepository) : ViewModel() {
                 appendLine("- ${rec.subjectNameBn} (${rec.paperLabel}): অধ্যায় ${rec.chapterNumber} ${rec.chapterTitleBn}")
             }
         }
-        viewModelScope.launch {
+        dailyInsightJob?.cancel()
+        dailyInsightJob = viewModelScope.launch {
             _dailyAiInsightState.value = AiTaskState.Loading
             val result = repository.generateDailyAiInsight(summaryContext)
             _dailyAiInsightState.value = result.fold(
@@ -271,136 +325,176 @@ class StudyHubViewModel(private val repository: StudyRepository) : ViewModel() {
     }
 
     fun dismissDailyAiInsight() {
+        dailyInsightJob?.cancel()
         _dailyAiInsightState.value = AiTaskState.Idle
     }
 
-    // Chapter AI Draft Review (saved ONLY on explicit approval)
+    // Chapter AI Draft Review (saved ONLY on explicit approval, scoped per chapterId)
     fun requestChapterAiNoteDraft(details: ChapterWithDetails) {
+        val targetChapterId = details.chapter.id
         val status = apiKeyStatus.value
         if (status.preferOfflineMode || !status.isSaved) {
-            _chapterAiDraftState.value = AiTaskState.Error("অফলাইন মোড চালু বা API কী সংরক্ষিত নেই।")
+            _chapterAiDraftState.value = ScopedAiState(
+                targetChapterId,
+                AiTaskState.Error("অফলাইন মোড চালু বা API কী সংরক্ষিত নেই।")
+            )
             return
         }
-        viewModelScope.launch {
-            _chapterAiDraftState.value = AiTaskState.Loading
+        chapterDraftJob?.cancel()
+        chapterDraftJob = viewModelScope.launch {
+            _chapterAiDraftState.value = ScopedAiState(targetChapterId, AiTaskState.Loading)
             val result = repository.generateChapterStudyDraft(
                 subjectName = details.subject.nameBn,
                 paperLabel = details.subject.paperLabel,
                 chapterTitle = details.chapter.titleBn,
                 existingTopics = details.topics.map { it.titleBn }
             )
-            _chapterAiDraftState.value = result.fold(
-                onSuccess = { AiTaskState.Success(it) },
-                onFailure = { AiTaskState.Error(it.message ?: "AI নোট তৈরি করা যায়নি।") }
-            )
+            if (_chapterAiDraftState.value.targetId == targetChapterId) {
+                _chapterAiDraftState.value = ScopedAiState(
+                    targetChapterId,
+                    result.fold(
+                        onSuccess = { AiTaskState.Success(it) },
+                        onFailure = { AiTaskState.Error(it.message ?: "AI নোট তৈরি করা যায়নি।") }
+                    )
+                )
+            }
         }
     }
 
     fun clearChapterAiDraft() {
-        _chapterAiDraftState.value = AiTaskState.Idle
+        chapterDraftJob?.cancel()
+        _chapterAiDraftState.value = ScopedAiState()
     }
 
-    // Syllabus AI Draft Review (saved ONLY on explicit user approval)
+    // Syllabus AI Draft Review (saved ONLY on explicit user approval, scoped per subjectId)
     fun requestSyllabusAiDraft(subject: SubjectEntity, chapterHint: String) {
+        val targetSubjectId = subject.id
         val status = apiKeyStatus.value
         if (status.preferOfflineMode || !status.isSaved) {
-            _syllabusAiDraftState.value = AiTaskState.Error("অফলাইন মোড চালু বা API কী সংরক্ষিত নেই।")
+            _syllabusAiDraftState.value = ScopedAiState(
+                targetSubjectId,
+                AiTaskState.Error("অফলাইন মোড চালু বা API কী সংরক্ষিত নেই।")
+            )
             return
         }
-        viewModelScope.launch {
-            _syllabusAiDraftState.value = AiTaskState.Loading
+        syllabusDraftJob?.cancel()
+        syllabusDraftJob = viewModelScope.launch {
+            _syllabusAiDraftState.value = ScopedAiState(targetSubjectId, AiTaskState.Loading)
             val result = repository.generateSyllabusDraft(
                 subjectName = subject.nameBn,
                 paperLabel = subject.paperLabel,
                 chapterHint = chapterHint
             )
-            _syllabusAiDraftState.value = result.fold(
-                onSuccess = { AiTaskState.Success(it) },
-                onFailure = { AiTaskState.Error(it.message ?: "AI সিলেবাস খসড়া তৈরি হয়নি।") }
+            if (_syllabusAiDraftState.value.targetId == targetSubjectId) {
+                _syllabusAiDraftState.value = ScopedAiState(
+                    targetSubjectId,
+                    result.fold(
+                        onSuccess = { AiTaskState.Success(it) },
+                        onFailure = { AiTaskState.Error(it.message ?: "AI সিলেবাস খসড়া তৈরি হয়নি।") }
+                    )
+                )
+            }
+        }
+    }
+
+    fun toggleDraftItemSelection(subjectId: Long, draftId: String) {
+        val scoped = _syllabusAiDraftState.value
+        if (scoped.targetId == subjectId && scoped.state is AiTaskState.Success) {
+            _syllabusAiDraftState.value = ScopedAiState(
+                subjectId,
+                AiTaskState.Success(
+                    scoped.state.data.map {
+                        if (it.id == draftId) it.copy(isSelected = !it.isSelected) else it
+                    }
+                )
             )
         }
     }
 
-    fun toggleDraftItemSelection(draftId: String) {
-        val current = _syllabusAiDraftState.value
-        if (current is AiTaskState.Success) {
-            _syllabusAiDraftState.value = AiTaskState.Success(
-                current.data.map {
-                    if (it.id == draftId) it.copy(isSelected = !it.isSelected) else it
-                }
-            )
-        }
-    }
-
-    fun approveAndSaveSyllabusDrafts(chapterId: Long) {
-        val current = _syllabusAiDraftState.value
-        if (current is AiTaskState.Success) {
-            val selected = current.data.filter { it.isSelected }
+    fun approveAndSaveSyllabusDrafts(subjectId: Long, chapterId: Long) {
+        val scoped = _syllabusAiDraftState.value
+        if (scoped.targetId == subjectId && scoped.state is AiTaskState.Success) {
+            val selected = scoped.state.data.filter { it.isSelected }
             if (selected.isNotEmpty()) {
                 viewModelScope.launch {
                     repository.approveSyllabusDrafts(chapterId, selected)
-                    _syllabusAiDraftState.value = AiTaskState.Idle
+                    _syllabusAiDraftState.value = ScopedAiState()
                 }
             }
         }
     }
 
     fun clearSyllabusAiDraft() {
-        _syllabusAiDraftState.value = AiTaskState.Idle
+        syllabusDraftJob?.cancel()
+        _syllabusAiDraftState.value = ScopedAiState()
     }
 
-    // AI Chapter Suggestions (reviewed & approved before saving to SQLite)
+    // AI Chapter Suggestions (reviewed & approved before saving to SQLite, scoped per subjectId)
     fun requestChapterSuggestions(
         subject: SubjectEntity,
         existingChapters: List<ChapterEntity>,
         hint: String
     ) {
+        val targetSubjectId = subject.id
         val status = apiKeyStatus.value
         if (status.preferOfflineMode || !status.isSaved) {
-            _chapterSuggestionState.value = AiTaskState.Error("অফলাইন মোড চালু বা API কী সংরক্ষিত নেই।")
+            _chapterSuggestionState.value = ScopedAiState(
+                targetSubjectId,
+                AiTaskState.Error("অফলাইন মোড চালু বা API কী সংরক্ষিত নেই।")
+            )
             return
         }
-        viewModelScope.launch {
-            _chapterSuggestionState.value = AiTaskState.Loading
+        chapterSuggestionJob?.cancel()
+        chapterSuggestionJob = viewModelScope.launch {
+            _chapterSuggestionState.value = ScopedAiState(targetSubjectId, AiTaskState.Loading)
             val result = repository.generateChapterSuggestions(
                 subjectName = subject.nameBn,
                 paperLabel = subject.paperLabel,
                 existingChapterTitles = existingChapters.map { "${it.chapterNumber}. ${it.titleBn}" },
                 hint = hint
             )
-            _chapterSuggestionState.value = result.fold(
-                onSuccess = { AiTaskState.Success(it) },
-                onFailure = { AiTaskState.Error(it.message ?: "AI অধ্যায় সাজেশন তৈরি করা যায়নি।") }
-            )
+            if (_chapterSuggestionState.value.targetId == targetSubjectId) {
+                _chapterSuggestionState.value = ScopedAiState(
+                    targetSubjectId,
+                    result.fold(
+                        onSuccess = { AiTaskState.Success(it) },
+                        onFailure = { AiTaskState.Error(it.message ?: "AI অধ্যায় সাজেশন তৈরি করা যায়নি।") }
+                    )
+                )
+            }
         }
     }
 
-    fun toggleChapterDraftSelection(draftId: String) {
-        val current = _chapterSuggestionState.value
-        if (current is AiTaskState.Success) {
-            _chapterSuggestionState.value = AiTaskState.Success(
-                current.data.map {
-                    if (it.id == draftId) it.copy(isSelected = !it.isSelected) else it
-                }
+    fun toggleChapterDraftSelection(subjectId: Long, draftId: String) {
+        val scoped = _chapterSuggestionState.value
+        if (scoped.targetId == subjectId && scoped.state is AiTaskState.Success) {
+            _chapterSuggestionState.value = ScopedAiState(
+                subjectId,
+                AiTaskState.Success(
+                    scoped.state.data.map {
+                        if (it.id == draftId) it.copy(isSelected = !it.isSelected) else it
+                    }
+                )
             )
         }
     }
 
     fun approveAndSaveChapterDrafts(subjectId: Long) {
-        val current = _chapterSuggestionState.value
-        if (current is AiTaskState.Success) {
-            val selected = current.data.filter { it.isSelected }
+        val scoped = _chapterSuggestionState.value
+        if (scoped.targetId == subjectId && scoped.state is AiTaskState.Success) {
+            val selected = scoped.state.data.filter { it.isSelected }
             if (selected.isNotEmpty()) {
                 viewModelScope.launch {
                     repository.approveChapterDrafts(subjectId, selected)
-                    _chapterSuggestionState.value = AiTaskState.Idle
+                    _chapterSuggestionState.value = ScopedAiState()
                 }
             }
         }
     }
 
     fun clearChapterSuggestions() {
-        _chapterSuggestionState.value = AiTaskState.Idle
+        chapterSuggestionJob?.cancel()
+        _chapterSuggestionState.value = ScopedAiState()
     }
 
     class Factory(private val repository: StudyRepository) : ViewModelProvider.Factory {

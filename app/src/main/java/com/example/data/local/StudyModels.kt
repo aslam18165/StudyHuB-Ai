@@ -6,6 +6,12 @@ enum class ThemeMode(val labelBn: String) {
     DARK("ডার্ক থিম")
 }
 
+enum class AiProvider(val labelBn: String, val shortLabel: String) {
+    AUTO("স্বয়ংক্রিয় (Gemini / OpenAI)", "স্বয়ংক্রিয়"),
+    OPENAI("OpenAI (ChatGPT)", "OpenAI"),
+    GEMINI("Google Gemini", "Gemini")
+}
+
 enum class DailyIntensity(
     val labelBn: String,
     val chapterQuota: Int,
@@ -16,6 +22,25 @@ enum class DailyIntensity(
     BALANCED("স্বাভাবিক লক্ষ্য", 2, 4, "দিনে ২টি অধ্যায় বা ৪টি মূল টপিক"),
     INTENSIVE("নিবিড় প্রস্তুতি", 3, 6, "দিনে ৩টি অধ্যায় বা ৬টি মূল টপিক")
 }
+
+enum class FocusProblemType(val labelBn: String) {
+    PARTIAL_CHAPTER("চলমান অসমাপ্ত অধ্যায়"),
+    BOOKMARKED_PRIORITY("গুরুত্বপূর্ণ / বুকমার্ক"),
+    NO_TOPICS("টপিক যোগ বাকি"),
+    UNVERIFIED_SYLLABUS("সিলেবাস যাচাই বাকি")
+}
+
+data class FocusProblemItem(
+    val id: String,
+    val type: FocusProblemType,
+    val subjectId: Long,
+    val subjectNameBn: String,
+    val paperLabel: String,
+    val chapterId: Long,
+    val chapterNumber: Int,
+    val chapterTitleBn: String,
+    val detailBn: String
+)
 
 data class SubjectWithStats(
     val subject: SubjectEntity,
@@ -61,8 +86,10 @@ data class DailyRecommendationItem(
 
 data class DailyStudyGuidance(
     val intensity: DailyIntensity,
+    val targetDays: Int? = null,
     val headlineBn: String,
     val summaryBn: String,
+    val dailyPaceNoteBn: String = "",
     val recommendedChapterCount: Int,
     val recommendedTopicCount: Int,
     val recommendations: List<DailyRecommendationItem>,
@@ -114,5 +141,7 @@ data class StudySummaryStats(
 data class ApiKeyStatus(
     val isSaved: Boolean = false,
     val maskedPreview: String = "সংরক্ষিত নয়",
-    val preferOfflineMode: Boolean = false
+    val preferOfflineMode: Boolean = false,
+    val selectedProvider: AiProvider = AiProvider.AUTO,
+    val activeProviderLabel: String = "অফলাইন"
 )

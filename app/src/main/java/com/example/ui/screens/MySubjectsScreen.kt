@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.SubjectWithStats
 import com.example.data.repository.OfflineStudyGuidanceEngine.toBanglaDigits
+import com.example.ui.components.AddSubjectDialog
 import com.example.ui.components.BackNavigationButton
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.PaperBadge
@@ -303,65 +304,11 @@ fun MySubjectsScreen(
     }
 
     if (showAddDialog) {
-        var name by remember { mutableStateOf("") }
-        var paper by remember { mutableStateOf("১ম পত্র") }
-        var category by remember { mutableStateOf("ব্যবসায় শিক্ষা") }
-        var code by remember { mutableStateOf("") }
-
-        AlertDialog(
-            onDismissRequest = { showAddDialog = false },
-            title = { Text("নতুন বিষয় যোগ করুন") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = { Text("বিষয়ের নাম (যেমন: অর্থনীতি)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("১ম পত্র", "২য় পত্র", "আবশ্যিক").forEach { option ->
-                            FilterChip(
-                                selected = paper == option,
-                                onClick = { paper = option },
-                                label = { Text(option) }
-                            )
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("ব্যবসায় শিক্ষা", "আবশ্যিক").forEach { cat ->
-                            FilterChip(
-                                selected = category == cat,
-                                onClick = { category = cat },
-                                label = { Text(cat) }
-                            )
-                        }
-                    }
-                    OutlinedTextField(
-                        value = code,
-                        onValueChange = { code = it },
-                        label = { Text("বিষয় কোড (ঐচ্ছিক)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (name.isNotBlank()) {
-                            viewModel.addSubject(name, paper, category, code.ifBlank { "কাস্টম" })
-                            showAddDialog = false
-                        }
-                    },
-                    enabled = name.isNotBlank()
-                ) {
-                    Text("সংরক্ষণ করুন")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAddDialog = false }) { Text("বাতিল") }
+        AddSubjectDialog(
+            onDismiss = { showAddDialog = false },
+            onConfirm = { name, paper, category, code ->
+                viewModel.addSubject(name, paper, category, code)
+                showAddDialog = false
             }
         )
     }

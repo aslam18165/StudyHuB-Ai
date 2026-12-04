@@ -1,11 +1,13 @@
 package com.example.data.repository
 
+import com.example.data.local.AiProvider
 import com.example.data.local.ApiKeyStatus
 import com.example.data.local.ChapterDraftItem
 import com.example.data.local.ChapterEntity
 import com.example.data.local.ChapterWithDetails
 import com.example.data.local.DailyIntensity
 import com.example.data.local.DailyStudyGuidance
+import com.example.data.local.FocusProblemItem
 import com.example.data.local.StudyDao
 import com.example.data.local.StudyDatabase
 import com.example.data.local.StudySummaryStats
@@ -20,6 +22,7 @@ import com.example.data.preferences.AppPreferences
 import com.example.data.security.SecureApiKeyManager
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 
 class StudyRepository(
     private val dao: StudyDao,
@@ -37,16 +40,28 @@ class StudyRepository(
 
     val themeMode: Flow<ThemeMode> = preferences.themeMode
     val dailyIntensity: Flow<DailyIntensity> = preferences.dailyIntensity
+    val targetDays: Flow<Int?> = preferences.targetDays
     val preferOfflineMode: Flow<Boolean> = preferences.preferOfflineMode
+    val aiProvider: Flow<AiProvider> = preferences.aiProvider
 
     val apiKeyStatus: Flow<ApiKeyStatus> = combine(
-        secureApiKeyManager.hasKeyFlow,
-        preferences.preferOfflineMode
-    ) { hasKey, offlinePreferred ->
+        secureApiKeyManager.snapshotFlow,
+        preferences.preferOfflineMode,
+        preferences.aiProvider
+    ) { snapshot, offlinePreferred, selectedProvider ->
+        val resolvedLabel = when {
+            offlinePreferred -> "অফলাইন"
+            !snapshot.isSaved -> "অফলাইন"
+            selectedProvider == AiProvider.OPENAI -> "OpenAI"
+            selectedProvider == AiProvider.GEMINI -> "Gemini"
+            else -> snapshot.detectedProvider?.shortLabel ?: "AI প্রস্তুত"
+        }
         ApiKeyStatus(
-            isSaved = hasKey,
-            maskedPreview = if (hasKey) secureApiKeyManager.getMaskedPreview() else "সংরক্ষিত নয়",
-            preferOfflineMode = offlinePreferred
+            isSaved = snapshot.isSaved,
+            maskedPreview = snapshot.maskedPreview,
+            preferOfflineMode = offlinePreferred,
+            selectedProvider = selectedProvider,
+            activeProviderLabel = resolvedLabel
         )
     }
 
@@ -98,9 +113,18 @@ class StudyRepository(
         dao.observeSubjects(),
         dao.observeAllChapters(),
         dao.observeAllTopics(),
-        preferences.dailyIntensity
-    ) { subjects, chapters, topics, intensity ->
-        OfflineStudyGuidanceEngine.computeDailyGuidance(subjects, chapters, topics, intensity)
+        preferences.dailyIntensity,
+        preferences.targetDays
+    ) { subjects, chapters, topics, intensity, targetDays ->
+        OfflineStudyGuidanceEngine.computeDailyGuidance(subjects, chapters, topics, intensity, targetDays)
+    }
+
+    val focusProblems: Flow<List<FocusProblemItem>> = combine(
+        dao.observeSubjects(),
+        dao.observeAllChapters(),
+        dao.observeAllTopics()
+    ) { subjects, chapters, topics ->
+        OfflineStudyGuidanceEngine.computeFocusProblems(subjects, chapters, topics)
     }
 
     fun observeSubject(subjectId: Long): Flow<SubjectEntity?> = dao.observeSubjectById(subjectId)
@@ -128,7 +152,11 @@ class StudyRepository(
 
     suspend fun setDailyIntensity(intensity: DailyIntensity) = preferences.setDailyIntensity(intensity)
 
+    suspend fun setTargetDays(days: Int?) = preferences.setTargetDays(days)
+
     suspend fun setPreferOfflineMode(enabled: Boolean) = preferences.setPreferOfflineMode(enabled)
+
+    suspend fun setAiProvider(provider: AiProvider) = preferences.setAiProvider(provider)
 
     suspend fun addSubject(nameBn: String, paperLabel: String, category: String, codeLabel: String): Long {
         return dao.insertSubject(
@@ -156,7 +184,7 @@ class StudyRepository(
         return dao.insertChapter(
             ChapterEntity(
                 subjectId = subjectId,
-                chapterNumber = chapterNumber,
+                chapterNumber = chapterNumber.coerceAtLeast(1),
                 titleBn = titleBn.trim(),
                 summaryBn = summaryBn.trim(),
                 verificationStatus = verificationStatus,
@@ -166,7 +194,7 @@ class StudyRepository(
     }
 
     suspend fun toggleChapterCompleted(chapterId: Long, isCompleted: Boolean) =
-        dao.setChapterCompleted(chapterId, isCompleted)
+        dao.setChapterCompletedCascade(chapterId, isCompleted)
 
     suspend fun toggleChapterBookmarked(chapterId: Long, isBookmarked: Boolean) =
         dao.setChapterBookmarked(chapterId, isBookmarked)
@@ -184,7 +212,7 @@ class StudyRepository(
         val entities = approvedDrafts.filter { it.isSelected && it.titleBn.isNotBlank() }.map { draft ->
             ChapterEntity(
                 subjectId = subjectId,
-                chapterNumber = draft.chapterNumber,
+                chapterNumber = draft.chapterNumber.coerceAtLeast(1),
                 titleBn = draft.titleBn.trim(),
                 summaryBn = draft.summaryBn.trim(),
                 verificationStatus = VerificationStatus.AI_APPROVED,
@@ -203,7 +231,7 @@ class StudyRepository(
         verificationStatus: String = VerificationStatus.USER_VERIFIED
     ): Long {
         val nextOrder = dao.getMaxTopicOrder(chapterId) + 1
-        return dao.insertTopic(
+        return dao.insertTopicAndSyncChapter(
             SyllabusTopicEntity(
                 chapterId = chapterId,
                 titleBn = titleBn.trim(),
@@ -233,7 +261,7 @@ class StudyRepository(
     }
 
     suspend fun toggleTopicCompleted(topicId: Long, isCompleted: Boolean) =
-        dao.setTopicCompleted(topicId, isCompleted)
+        dao.setTopicCompletedAndSyncChapter(topicId, isCompleted)
 
     suspend fun toggleTopicBookmarked(topicId: Long, isBookmarked: Boolean) =
         dao.setTopicBookmarked(topicId, isBookmarked)
@@ -241,20 +269,26 @@ class StudyRepository(
     suspend fun setTopicVerification(topicId: Long, status: String) =
         dao.updateTopicVerification(topicId, status)
 
-    suspend fun deleteTopic(topicId: Long) = dao.deleteTopicById(topicId)
+    suspend fun deleteTopic(topicId: Long) = dao.deleteTopicAndSyncChapter(topicId)
 
     // Secure API Key Management
-    fun saveApiKey(rawKey: String) = secureApiKeyManager.saveApiKey(rawKey)
+    suspend fun saveApiKeyAndEnableAi(rawKey: String) {
+        secureApiKeyManager.saveApiKey(rawKey)
+        preferences.setPreferOfflineMode(false)
+    }
+
     fun clearApiKey() = secureApiKeyManager.clearApiKey()
     fun getMaskedApiKey(): String = secureApiKeyManager.getMaskedPreview()
     fun isOnline(): Boolean = geminiService.isOnline()
 
-    suspend fun testSavedOrInputApiKey(inputKey: String?): Result<String> {
-        val key = inputKey?.trim()?.takeIf { it.isNotEmpty() } ?: secureApiKeyManager.getApiKey()
+    suspend fun testSavedOrInputApiKey(inputKey: String?, providerOverride: AiProvider? = null): Result<String> {
+        val key = inputKey?.let { SecureApiKeyManager.sanitizeKey(it) }?.takeIf { it.isNotEmpty() }
+            ?: secureApiKeyManager.getApiKey()
         if (key.isNullOrEmpty()) {
             return Result.failure(IllegalStateException("পরীক্ষা করার জন্য কোনো API কী পাওয়া যায়নি।"))
         }
-        return geminiService.testApiKey(key)
+        val provider = providerOverride ?: preferences.aiProvider.first()
+        return geminiService.testApiKey(key, provider)
     }
 
     suspend fun generateChapterStudyDraft(
@@ -265,7 +299,8 @@ class StudyRepository(
     ): Result<String> {
         val key = secureApiKeyManager.getApiKey()
             ?: return Result.failure(IllegalStateException("AI সহায়তা ব্যবহার করতে API কী সেটিংসে একটি কী সংরক্ষণ করুন।"))
-        return geminiService.generateChapterStudyDraft(key, subjectName, paperLabel, chapterTitle, existingTopics)
+        val provider = preferences.aiProvider.first()
+        return geminiService.generateChapterStudyDraft(key, provider, subjectName, paperLabel, chapterTitle, existingTopics)
     }
 
     suspend fun generateSyllabusDraft(
@@ -275,13 +310,15 @@ class StudyRepository(
     ): Result<List<SyllabusDraftItem>> {
         val key = secureApiKeyManager.getApiKey()
             ?: return Result.failure(IllegalStateException("AI সিলেবাস খসড়া তৈরি করতে API কী সংরক্ষণ করুন।"))
-        return geminiService.generateSyllabusDraft(key, subjectName, paperLabel, chapterHint)
+        val provider = preferences.aiProvider.first()
+        return geminiService.generateSyllabusDraft(key, provider, subjectName, paperLabel, chapterHint)
     }
 
     suspend fun generateDailyAiInsight(localProgressSummary: String): Result<String> {
         val key = secureApiKeyManager.getApiKey()
             ?: return Result.failure(IllegalStateException("AI পরামর্শ পেতে API কী সংরক্ষণ করুন।"))
-        return geminiService.generateDailyGuidanceInsight(key, localProgressSummary)
+        val provider = preferences.aiProvider.first()
+        return geminiService.generateDailyGuidanceInsight(key, provider, localProgressSummary)
     }
 
     suspend fun generateChapterSuggestions(
@@ -292,6 +329,7 @@ class StudyRepository(
     ): Result<List<ChapterDraftItem>> {
         val key = secureApiKeyManager.getApiKey()
             ?: return Result.failure(IllegalStateException("AI অধ্যায় সাজেশন পেতে API কী সেটিংসে একটি কী সংরক্ষণ করুন।"))
-        return geminiService.generateChapterSuggestions(key, subjectName, paperLabel, existingChapterTitles, hint)
+        val provider = preferences.aiProvider.first()
+        return geminiService.generateChapterSuggestions(key, provider, subjectName, paperLabel, existingChapterTitles, hint)
     }
 }

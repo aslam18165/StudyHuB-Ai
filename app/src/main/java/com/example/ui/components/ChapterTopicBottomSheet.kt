@@ -57,6 +57,7 @@ fun AddTopicAndMissingChaptersSheet(
     subjectChapters: List<ChapterEntity>,
     allTopics: List<SyllabusTopicEntity>,
     isAiAvailable: Boolean,
+    isOnline: Boolean,
     preferOfflineMode: Boolean,
     chapterSuggestionState: AiTaskState<List<ChapterDraftItem>>,
     onDismiss: () -> Unit,
@@ -70,25 +71,28 @@ fun AddTopicAndMissingChaptersSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     // Default tab 0: "যেসব অধ্যায় দেওয়া নেই" (Missing chapters), Tab 1: "নতুন টপিক যোগ করুন"
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by remember(currentChapter.id) { mutableIntStateOf(0) }
 
-    var topicTitle by remember { mutableStateOf("") }
-    var topicSubtopics by remember { mutableStateOf("") }
+    var topicTitle by remember(currentChapter.id) { mutableStateOf("") }
+    var topicSubtopics by remember(currentChapter.id) { mutableStateOf("") }
 
-    var manualChapterNum by remember {
-        mutableStateOf(((subjectChapters.maxOfOrNull { it.chapterNumber } ?: 0) + 1).toString())
+    val nextSuggestedNum = remember(subjectChapters) {
+        (subjectChapters.maxOfOrNull { it.chapterNumber } ?: 0) + 1
     }
-    var manualChapterTitle by remember { mutableStateOf("") }
-    var manualChapterSummary by remember { mutableStateOf("") }
-    var showInlineManualChapter by remember { mutableStateOf(false) }
+    var manualChapterNum by remember(subject.id, nextSuggestedNum) {
+        mutableStateOf(nextSuggestedNum.toString())
+    }
+    var manualChapterTitle by remember(subject.id) { mutableStateOf("") }
+    var manualChapterSummary by remember(subject.id) { mutableStateOf("") }
+    var showInlineManualChapter by remember(subject.id) { mutableStateOf(false) }
 
     val chaptersWithoutTopics = remember(subjectChapters, allTopics) {
         subjectChapters.filter { ch -> allTopics.none { it.chapterId == ch.id } }
     }
 
-    // Automatically fetch missing chapters from AI when opening the sheet if AI is ready and Idle
-    LaunchedEffect(subject.id, isAiAvailable) {
-        if (isAiAvailable && chapterSuggestionState is AiTaskState.Idle) {
+    // Automatically fetch missing chapters from AI only when online, AI-ready, and Idle
+    LaunchedEffect(subject.id, isAiAvailable, isOnline) {
+        if (isAiAvailable && isOnline && chapterSuggestionState is AiTaskState.Idle) {
             onRequestMissingChaptersAi("যেসব অধ্যায় এখনো এই বিষয়ে যোগ করা হয়নি সেগুলো দেখান")
         }
     }
@@ -214,15 +218,24 @@ fun AddTopicAndMissingChaptersSheet(
                 } else {
                     when (chapterSuggestionState) {
                         is AiTaskState.Idle -> {
-                            Button(
-                                onClick = {
-                                    onRequestMissingChaptersAi("যেসব অধ্যায় এখনো এই বিষয়ে যোগ করা হয়নি সেগুলো দেখান")
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("অনুপস্থিত অধ্যায়গুলো দেখুন")
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (!isOnline) {
+                                    Text(
+                                        text = "বর্তমানে ইন্টারনেট সংযোগ নেই। অনলাইনে এলে অনুপস্থিত অধ্যায় খুঁজুন অথবা নিচ থেকে নিজে অধ্যায় লিখুন।",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Button(
+                                    onClick = {
+                                        onRequestMissingChaptersAi("যেসব অধ্যায় এখনো এই বিষয়ে যোগ করা হয়নি সেগুলো দেখান")
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("অনুপস্থিত অধ্যায়গুলো দেখুন")
+                                }
                             }
                         }
                         is AiTaskState.Loading -> {
@@ -350,9 +363,9 @@ fun AddTopicAndMissingChaptersSheet(
                     )
                     Button(
                         onClick = {
-                            val num = manualChapterNum.toIntOrNull() ?: (subjectChapters.size + 1)
+                            val num = (manualChapterNum.toIntOrNull() ?: nextSuggestedNum).coerceAtLeast(1)
                             if (manualChapterTitle.isNotBlank()) {
-                                onSaveChapterManual(num, manualChapterTitle, manualChapterSummary)
+                                onSaveChapterManual(num, manualChapterTitle.trim(), manualChapterSummary.trim())
                             }
                         },
                         enabled = manualChapterTitle.isNotBlank(),

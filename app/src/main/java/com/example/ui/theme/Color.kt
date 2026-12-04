@@ -44,7 +44,7 @@ val OnSlateTertiaryContainerDark = Color(0xFFC4EAFA)
 val ForestBackgroundDark = Color(0xFF0D1412)
 val ForestSurfaceDark = Color(0xFF131D1A)
 val ForestSurfaceVariantDark = Color(0xFF1E2B27)
-val IvoryInkDark = Color(0xFFE6EFECE6.toInt())
+val IvoryInkDark = Color(0xFFE6EFEA)
 val MutedInkDark = Color(0xFFA7B8B2)
 val SoftOutlineDark = Color(0xFF334540)
 
