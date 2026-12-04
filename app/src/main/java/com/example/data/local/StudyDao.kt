@@ -167,4 +167,129 @@ interface StudyDao {
             }
         }
     }
+
+    @Query("UPDATE chapters SET priorityLevel = :priorityLevel WHERE id = :chapterId")
+    suspend fun updateChapterPriority(chapterId: Long, priorityLevel: String)
+
+    // Flashcards
+    @Query("SELECT * FROM flashcards WHERE chapterId = :chapterId ORDER BY id DESC")
+    fun observeFlashcardsByChapter(chapterId: Long): Flow<List<FlashcardEntity>>
+
+    @Query("SELECT * FROM flashcards ORDER BY chapterId ASC, id DESC")
+    fun observeAllFlashcards(): Flow<List<FlashcardEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertFlashcard(card: FlashcardEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertFlashcards(cards: List<FlashcardEntity>)
+
+    @Query("UPDATE flashcards SET masteryLevel = :masteryLevel, updatedAt = :updatedAt WHERE id = :flashcardId")
+    suspend fun updateFlashcardMastery(flashcardId: Long, masteryLevel: Int, updatedAt: Long)
+
+    @Query("DELETE FROM flashcards WHERE id = :flashcardId")
+    suspend fun deleteFlashcardById(flashcardId: Long)
+
+    // Practice Questions (MCQ & CQ)
+    @Query("SELECT * FROM practice_questions WHERE chapterId = :chapterId ORDER BY id DESC")
+    fun observePracticeQuestionsByChapter(chapterId: Long): Flow<List<PracticeQuestionEntity>>
+
+    @Query("SELECT * FROM practice_questions ORDER BY chapterId ASC, id DESC")
+    fun observeAllPracticeQuestions(): Flow<List<PracticeQuestionEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPracticeQuestion(question: PracticeQuestionEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPracticeQuestions(questions: List<PracticeQuestionEntity>)
+
+    @Query("UPDATE practice_questions SET isBookmarked = :isBookmarked WHERE id = :questionId")
+    suspend fun setPracticeQuestionBookmarked(questionId: Long, isBookmarked: Boolean)
+
+    @Query("UPDATE practice_questions SET needsRevision = :needsRevision WHERE id = :questionId")
+    suspend fun setPracticeQuestionNeedsRevision(questionId: Long, needsRevision: Boolean)
+
+    @Query("DELETE FROM practice_questions WHERE id = :questionId")
+    suspend fun deletePracticeQuestionById(questionId: Long)
+
+    // Study Activity Days (Weekly Streak without timers)
+    @Query("SELECT * FROM study_activity_days ORDER BY dateKey DESC")
+    fun observeStudyActivityDays(): Flow<List<StudyActivityDayEntity>>
+
+    @Query("SELECT * FROM study_activity_days WHERE dateKey = :dateKey LIMIT 1")
+    suspend fun getStudyActivityDay(dateKey: String): StudyActivityDayEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertStudyActivityDay(day: StudyActivityDayEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertStudyActivityDays(days: List<StudyActivityDayEntity>)
+
+    @Transaction
+    suspend fun recordStudyActivity(dateKey: String, nowMs: Long) {
+        val existing = getStudyActivityDay(dateKey)
+        if (existing == null) {
+            insertStudyActivityDay(StudyActivityDayEntity(dateKey = dateKey, completedCount = 1, updatedAt = nowMs))
+        } else {
+            insertStudyActivityDay(existing.copy(completedCount = existing.completedCount + 1, updatedAt = nowMs))
+        }
+    }
+
+    // Direct snapshot queries & atomic restore for Backup / Export
+    @Query("SELECT * FROM subjects ORDER BY displayOrder ASC, id ASC")
+    suspend fun getAllSubjectsOnce(): List<SubjectEntity>
+
+    @Query("SELECT * FROM chapters ORDER BY subjectId ASC, orderIndex ASC, chapterNumber ASC")
+    suspend fun getAllChaptersOnce(): List<ChapterEntity>
+
+    @Query("SELECT * FROM syllabus_topics ORDER BY chapterId ASC, orderIndex ASC, id ASC")
+    suspend fun getAllTopicsOnce(): List<SyllabusTopicEntity>
+
+    @Query("SELECT * FROM flashcards ORDER BY chapterId ASC, id ASC")
+    suspend fun getAllFlashcardsOnce(): List<FlashcardEntity>
+
+    @Query("SELECT * FROM practice_questions ORDER BY chapterId ASC, id ASC")
+    suspend fun getAllPracticeQuestionsOnce(): List<PracticeQuestionEntity>
+
+    @Query("SELECT * FROM study_activity_days ORDER BY dateKey DESC")
+    suspend fun getAllStudyActivityDaysOnce(): List<StudyActivityDayEntity>
+
+    @Query("DELETE FROM subjects")
+    suspend fun deleteAllSubjects()
+
+    @Query("DELETE FROM study_activity_days")
+    suspend fun deleteAllStudyActivityDays()
+
+    @Transaction
+    suspend fun restoreBackup(payload: com.example.data.backup.BackupPayload) {
+        deleteAllSubjects()
+        deleteAllStudyActivityDays()
+
+        payload.subjects.forEach { subjectNode ->
+            val newSubjectId = insertSubject(subjectNode.subject.copy(id = 0L))
+            subjectNode.chapters.forEach { chapterNode ->
+                val newChapterId = insertChapter(
+                    chapterNode.chapter.copy(id = 0L, subjectId = newSubjectId)
+                )
+                if (chapterNode.topics.isNotEmpty()) {
+                    insertTopics(
+                        chapterNode.topics.map { it.copy(id = 0L, chapterId = newChapterId) }
+                    )
+                }
+                if (chapterNode.flashcards.isNotEmpty()) {
+                    insertFlashcards(
+                        chapterNode.flashcards.map { it.copy(id = 0L, chapterId = newChapterId) }
+                    )
+                }
+                if (chapterNode.practiceQuestions.isNotEmpty()) {
+                    insertPracticeQuestions(
+                        chapterNode.practiceQuestions.map { it.copy(id = 0L, chapterId = newChapterId) }
+                    )
+                }
+            }
+        }
+        if (payload.activityDays.isNotEmpty()) {
+            insertStudyActivityDays(payload.activityDays)
+        }
+    }
 }

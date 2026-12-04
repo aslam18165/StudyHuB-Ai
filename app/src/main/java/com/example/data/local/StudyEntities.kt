@@ -11,6 +11,17 @@ object VerificationStatus {
     const val AI_APPROVED = "AI_APPROVED"
 }
 
+object ChapterPriority {
+    const val NORMAL = "NORMAL"
+    const val IMPORTANT = "IMPORTANT"
+    const val BOARD_FOCUS = "BOARD_FOCUS"
+}
+
+object QuestionType {
+    const val MCQ = "MCQ"
+    const val CQ = "CQ"
+}
+
 @Entity(tableName = "subjects")
 data class SubjectEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -45,7 +56,8 @@ data class ChapterEntity(
     val noteText: String = "",
     val noteUpdatedAt: Long = 0L,
     val verificationStatus: String = VerificationStatus.STARTER_UNVERIFIED,
-    val orderIndex: Int = 0
+    val orderIndex: Int = 0,
+    val priorityLevel: String = ChapterPriority.NORMAL
 )
 
 @Entity(
@@ -69,4 +81,62 @@ data class SyllabusTopicEntity(
     val isBookmarked: Boolean = false,
     val verificationStatus: String = VerificationStatus.STARTER_UNVERIFIED,
     val orderIndex: Int = 0
+)
+
+@Entity(
+    tableName = "flashcards",
+    foreignKeys = [
+        ForeignKey(
+            entity = ChapterEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["chapterId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("chapterId")]
+)
+data class FlashcardEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val chapterId: Long,
+    val frontText: String,
+    val backText: String,
+    val masteryLevel: Int = 0,
+    val verificationStatus: String = VerificationStatus.USER_VERIFIED,
+    val updatedAt: Long = 0L
+)
+
+@Entity(
+    tableName = "practice_questions",
+    foreignKeys = [
+        ForeignKey(
+            entity = ChapterEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["chapterId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("chapterId")]
+)
+data class PracticeQuestionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val chapterId: Long,
+    val questionType: String = QuestionType.MCQ,
+    val promptText: String,
+    val optionA: String = "",
+    val optionB: String = "",
+    val optionC: String = "",
+    val optionD: String = "",
+    val correctAnswer: String = "",
+    val explanationText: String = "",
+    val verificationStatus: String = VerificationStatus.USER_VERIFIED,
+    val createdAt: Long = 0L,
+    val isBookmarked: Boolean = false,
+    val needsRevision: Boolean = false
+)
+
+@Entity(tableName = "study_activity_days")
+data class StudyActivityDayEntity(
+    @PrimaryKey val dateKey: String,
+    val completedCount: Int = 1,
+    val updatedAt: Long = 0L
 )

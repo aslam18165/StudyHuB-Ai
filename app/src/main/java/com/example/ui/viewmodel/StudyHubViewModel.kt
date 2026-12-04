@@ -10,12 +10,18 @@ import com.example.data.local.ChapterEntity
 import com.example.data.local.ChapterWithDetails
 import com.example.data.local.DailyIntensity
 import com.example.data.local.DailyStudyGuidance
+import com.example.data.local.FlashcardDraftItem
+import com.example.data.local.FlashcardEntity
 import com.example.data.local.FocusProblemItem
+import com.example.data.local.PracticeQuestionDraftItem
+import com.example.data.local.PracticeQuestionEntity
+import com.example.data.local.StudyStreakSummary
 import com.example.data.local.StudySummaryStats
 import com.example.data.local.SubjectEntity
 import com.example.data.local.SubjectWithStats
 import com.example.data.local.SyllabusDraftItem
 import com.example.data.local.SyllabusTopicEntity
+import com.example.data.local.ThemeColorPreset
 import com.example.data.local.ThemeMode
 import com.example.data.local.VerificationStatus
 import com.example.data.repository.StudyRepository
@@ -52,61 +58,85 @@ class StudyHubViewModel(private val repository: StudyRepository) : ViewModel() {
 
     val themeMode: StateFlow<ThemeMode> = repository.themeMode.stateIn(
         viewModelScope,
-        SharingStarted.WhileSubscribed(5000),
+        SharingStarted.Eagerly,
         ThemeMode.SYSTEM
+    )
+
+    val themeColorPreset: StateFlow<ThemeColorPreset> = repository.themeColorPreset.stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        ThemeColorPreset.DYNAMIC
     )
 
     val dailyIntensity: StateFlow<DailyIntensity> = repository.dailyIntensity.stateIn(
         viewModelScope,
-        SharingStarted.WhileSubscribed(5000),
+        SharingStarted.Eagerly,
         DailyIntensity.BALANCED
     )
 
     val targetDays: StateFlow<Int?> = repository.targetDays.stateIn(
         viewModelScope,
-        SharingStarted.WhileSubscribed(5000),
+        SharingStarted.Eagerly,
         null
     )
 
     val apiKeyStatus: StateFlow<ApiKeyStatus> = repository.apiKeyStatus.stateIn(
         viewModelScope,
-        SharingStarted.WhileSubscribed(5000),
+        SharingStarted.Eagerly,
         ApiKeyStatus()
     )
 
     val subjectsWithStats: StateFlow<List<SubjectWithStats>> = repository.subjectsWithStats.stateIn(
         viewModelScope,
-        SharingStarted.WhileSubscribed(5000),
+        SharingStarted.Eagerly,
         emptyList()
     )
 
     val allSubjects: StateFlow<List<SubjectEntity>> = repository.observeAllSubjects().stateIn(
         viewModelScope,
-        SharingStarted.WhileSubscribed(5000),
+        SharingStarted.Eagerly,
         emptyList()
     )
 
     val allChapters: StateFlow<List<ChapterEntity>> = repository.observeAllChapters().stateIn(
         viewModelScope,
-        SharingStarted.WhileSubscribed(5000),
+        SharingStarted.Eagerly,
         emptyList()
     )
 
     val allTopics: StateFlow<List<SyllabusTopicEntity>> = repository.observeAllTopics().stateIn(
         viewModelScope,
-        SharingStarted.WhileSubscribed(5000),
+        SharingStarted.Eagerly,
         emptyList()
+    )
+
+    val allFlashcards: StateFlow<List<FlashcardEntity>> = repository.observeAllFlashcards().stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        emptyList()
+    )
+
+    val allPracticeQuestions: StateFlow<List<PracticeQuestionEntity>> = repository.observeAllPracticeQuestions().stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        emptyList()
+    )
+
+    val studyStreakSummary: StateFlow<StudyStreakSummary> = repository.studyStreakSummary.stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        StudyStreakSummary()
     )
 
     val summaryStats: StateFlow<StudySummaryStats> = repository.summaryStats.stateIn(
         viewModelScope,
-        SharingStarted.WhileSubscribed(5000),
+        SharingStarted.Eagerly,
         StudySummaryStats(0, 0, 0, 0, 0, 0, 0, 0, 0)
     )
 
     val dailyStudyGuidance: StateFlow<DailyStudyGuidance> = repository.dailyStudyGuidance.stateIn(
         viewModelScope,
-        SharingStarted.WhileSubscribed(5000),
+        SharingStarted.Eagerly,
         DailyStudyGuidance(
             intensity = DailyIntensity.BALANCED,
             headlineBn = "লোড হচ্ছে...",
@@ -120,7 +150,7 @@ class StudyHubViewModel(private val repository: StudyRepository) : ViewModel() {
 
     val focusProblems: StateFlow<List<FocusProblemItem>> = repository.focusProblems.stateIn(
         viewModelScope,
-        SharingStarted.WhileSubscribed(5000),
+        SharingStarted.Eagerly,
         emptyList()
     )
 
@@ -139,11 +169,22 @@ class StudyHubViewModel(private val repository: StudyRepository) : ViewModel() {
     private val _chapterSuggestionState = MutableStateFlow<ScopedAiState<List<ChapterDraftItem>>>(ScopedAiState())
     val chapterSuggestionState: StateFlow<ScopedAiState<List<ChapterDraftItem>>> = _chapterSuggestionState.asStateFlow()
 
+    private val _flashcardDraftState = MutableStateFlow<ScopedAiState<List<FlashcardDraftItem>>>(ScopedAiState())
+    val flashcardDraftState: StateFlow<ScopedAiState<List<FlashcardDraftItem>>> = _flashcardDraftState.asStateFlow()
+
+    private val _practiceDraftState = MutableStateFlow<ScopedAiState<List<PracticeQuestionDraftItem>>>(ScopedAiState())
+    val practiceDraftState: StateFlow<ScopedAiState<List<PracticeQuestionDraftItem>>> = _practiceDraftState.asStateFlow()
+
+    private val _backupFeedbackState = MutableStateFlow<AiTaskState<String>>(AiTaskState.Idle)
+    val backupFeedbackState: StateFlow<AiTaskState<String>> = _backupFeedbackState.asStateFlow()
+
     private var keyTestJob: Job? = null
     private var dailyInsightJob: Job? = null
     private var chapterDraftJob: Job? = null
     private var syllabusDraftJob: Job? = null
     private var chapterSuggestionJob: Job? = null
+    private var flashcardDraftJob: Job? = null
+    private var practiceDraftJob: Job? = null
 
     fun observeSubject(subjectId: Long): Flow<SubjectEntity?> = repository.observeSubject(subjectId)
 
@@ -152,6 +193,12 @@ class StudyHubViewModel(private val repository: StudyRepository) : ViewModel() {
 
     fun observeChapterDetails(chapterId: Long): Flow<ChapterWithDetails?> =
         repository.observeChapterDetails(chapterId)
+
+    fun observeFlashcardsForChapter(chapterId: Long): Flow<List<FlashcardEntity>> =
+        repository.observeFlashcardsForChapter(chapterId)
+
+    fun observePracticeQuestionsForChapter(chapterId: Long): Flow<List<PracticeQuestionEntity>> =
+        repository.observePracticeQuestionsForChapter(chapterId)
 
     fun cycleThemeMode() {
         viewModelScope.launch {
@@ -166,6 +213,10 @@ class StudyHubViewModel(private val repository: StudyRepository) : ViewModel() {
 
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch { repository.setThemeMode(mode) }
+    }
+
+    fun setThemeColorPreset(preset: ThemeColorPreset) {
+        viewModelScope.launch { repository.setThemeColorPreset(preset) }
     }
 
     fun setDailyIntensity(intensity: DailyIntensity) {
@@ -231,11 +282,21 @@ class StudyHubViewModel(private val repository: StudyRepository) : ViewModel() {
         }
     }
 
+    fun setChapterPriority(chapterId: Long, priorityLevel: String) {
+        viewModelScope.launch { repository.setChapterPriority(chapterId, priorityLevel) }
+    }
+
     fun deleteChapter(chapterId: Long) {
         viewModelScope.launch {
             repository.deleteChapter(chapterId)
             if (_chapterAiDraftState.value.targetId == chapterId) {
                 clearChapterAiDraft()
+            }
+            if (_flashcardDraftState.value.targetId == chapterId) {
+                clearFlashcardDrafts()
+            }
+            if (_practiceDraftState.value.targetId == chapterId) {
+                clearPracticeDrafts()
             }
         }
     }
@@ -495,6 +556,230 @@ class StudyHubViewModel(private val repository: StudyRepository) : ViewModel() {
     fun clearChapterSuggestions() {
         chapterSuggestionJob?.cancel()
         _chapterSuggestionState.value = ScopedAiState()
+    }
+
+    // Flashcards (Offline + Optional AI Draft Review)
+    fun addFlashcard(chapterId: Long, frontText: String, backText: String) {
+        if (frontText.isBlank() || backText.isBlank()) return
+        viewModelScope.launch {
+            repository.addFlashcard(chapterId, frontText, backText, VerificationStatus.USER_VERIFIED)
+        }
+    }
+
+    fun updateFlashcardMastery(flashcardId: Long, masteryLevel: Int) {
+        viewModelScope.launch {
+            repository.updateFlashcardMastery(flashcardId, masteryLevel)
+        }
+    }
+
+    fun deleteFlashcard(flashcardId: Long) {
+        viewModelScope.launch { repository.deleteFlashcard(flashcardId) }
+    }
+
+    fun requestFlashcardDrafts(details: ChapterWithDetails) {
+        val targetChapterId = details.chapter.id
+        val status = apiKeyStatus.value
+        if (status.preferOfflineMode || !status.isSaved) {
+            _flashcardDraftState.value = ScopedAiState(
+                targetChapterId,
+                AiTaskState.Error("অফলাইন মোড চালু বা API কী সংরক্ষিত নেই।")
+            )
+            return
+        }
+        flashcardDraftJob?.cancel()
+        flashcardDraftJob = viewModelScope.launch {
+            _flashcardDraftState.value = ScopedAiState(targetChapterId, AiTaskState.Loading)
+            val result = repository.generateFlashcardDrafts(
+                subjectName = details.subject.nameBn,
+                paperLabel = details.subject.paperLabel,
+                chapterTitle = details.chapter.titleBn,
+                existingTopics = details.topics.map { it.titleBn }
+            )
+            if (_flashcardDraftState.value.targetId == targetChapterId) {
+                _flashcardDraftState.value = ScopedAiState(
+                    targetChapterId,
+                    result.fold(
+                        onSuccess = { AiTaskState.Success(it) },
+                        onFailure = { AiTaskState.Error(it.message ?: "AI ফ্ল্যাশকার্ড তৈরি হয়নি।") }
+                    )
+                )
+            }
+        }
+    }
+
+    fun toggleFlashcardDraftSelection(chapterId: Long, draftId: String) {
+        val scoped = _flashcardDraftState.value
+        if (scoped.targetId == chapterId && scoped.state is AiTaskState.Success) {
+            _flashcardDraftState.value = ScopedAiState(
+                chapterId,
+                AiTaskState.Success(
+                    scoped.state.data.map {
+                        if (it.id == draftId) it.copy(isSelected = !it.isSelected) else it
+                    }
+                )
+            )
+        }
+    }
+
+    fun approveFlashcardDrafts(chapterId: Long) {
+        val scoped = _flashcardDraftState.value
+        if (scoped.targetId == chapterId && scoped.state is AiTaskState.Success) {
+            val selected = scoped.state.data.filter { it.isSelected }
+            if (selected.isNotEmpty()) {
+                viewModelScope.launch {
+                    repository.approveFlashcardDrafts(chapterId, selected)
+                    _flashcardDraftState.value = ScopedAiState()
+                }
+            }
+        }
+    }
+
+    fun clearFlashcardDrafts() {
+        flashcardDraftJob?.cancel()
+        _flashcardDraftState.value = ScopedAiState()
+    }
+
+    // CQ & MCQ Practice Questions (Offline + Optional AI Draft Review)
+    fun addPracticeQuestion(
+        chapterId: Long,
+        questionType: String,
+        promptText: String,
+        optionA: String,
+        optionB: String,
+        optionC: String,
+        optionD: String,
+        correctAnswer: String,
+        explanationText: String
+    ) {
+        if (promptText.isBlank()) return
+        viewModelScope.launch {
+            repository.addPracticeQuestion(
+                chapterId = chapterId,
+                questionType = questionType,
+                promptText = promptText,
+                optionA = optionA,
+                optionB = optionB,
+                optionC = optionC,
+                optionD = optionD,
+                correctAnswer = correctAnswer,
+                explanationText = explanationText,
+                verificationStatus = VerificationStatus.USER_VERIFIED
+            )
+        }
+    }
+
+    fun togglePracticeQuestionBookmark(questionId: Long, isBookmarked: Boolean) {
+        viewModelScope.launch { repository.togglePracticeQuestionBookmark(questionId, isBookmarked) }
+    }
+
+    fun markPracticeQuestionNeedsRevision(
+        questionId: Long,
+        needsRevision: Boolean,
+        recordActivity: Boolean = true
+    ) {
+        viewModelScope.launch {
+            repository.markPracticeQuestionNeedsRevision(questionId, needsRevision, recordActivity)
+        }
+    }
+
+    fun deletePracticeQuestion(questionId: Long) {
+        viewModelScope.launch { repository.deletePracticeQuestion(questionId) }
+    }
+
+    fun requestPracticeDrafts(details: ChapterWithDetails, questionType: String) {
+        val targetChapterId = details.chapter.id
+        val status = apiKeyStatus.value
+        if (status.preferOfflineMode || !status.isSaved) {
+            _practiceDraftState.value = ScopedAiState(
+                targetChapterId,
+                AiTaskState.Error("অফলাইন মোড চালু বা API কী সংরক্ষিত নেই।")
+            )
+            return
+        }
+        practiceDraftJob?.cancel()
+        practiceDraftJob = viewModelScope.launch {
+            _practiceDraftState.value = ScopedAiState(targetChapterId, AiTaskState.Loading)
+            val result = repository.generatePracticeQuestionDrafts(
+                subjectName = details.subject.nameBn,
+                paperLabel = details.subject.paperLabel,
+                chapterTitle = details.chapter.titleBn,
+                questionType = questionType,
+                existingTopics = details.topics.map { it.titleBn }
+            )
+            if (_practiceDraftState.value.targetId == targetChapterId) {
+                _practiceDraftState.value = ScopedAiState(
+                    targetChapterId,
+                    result.fold(
+                        onSuccess = { AiTaskState.Success(it) },
+                        onFailure = { AiTaskState.Error(it.message ?: "AI প্রশ্ন তৈরি হয়নি।") }
+                    )
+                )
+            }
+        }
+    }
+
+    fun togglePracticeDraftSelection(chapterId: Long, draftId: String) {
+        val scoped = _practiceDraftState.value
+        if (scoped.targetId == chapterId && scoped.state is AiTaskState.Success) {
+            _practiceDraftState.value = ScopedAiState(
+                chapterId,
+                AiTaskState.Success(
+                    scoped.state.data.map {
+                        if (it.id == draftId) it.copy(isSelected = !it.isSelected) else it
+                    }
+                )
+            )
+        }
+    }
+
+    fun approvePracticeDrafts(chapterId: Long) {
+        val scoped = _practiceDraftState.value
+        if (scoped.targetId == chapterId && scoped.state is AiTaskState.Success) {
+            val selected = scoped.state.data.filter { it.isSelected }
+            if (selected.isNotEmpty()) {
+                viewModelScope.launch {
+                    repository.approvePracticeQuestionDrafts(chapterId, selected)
+                    _practiceDraftState.value = ScopedAiState()
+                }
+            }
+        }
+    }
+
+    fun clearPracticeDrafts() {
+        practiceDraftJob?.cancel()
+        _practiceDraftState.value = ScopedAiState()
+    }
+
+    fun recordStudyActivityToday() {
+        viewModelScope.launch { repository.recordStudyActivityToday() }
+    }
+
+    // Offline JSON Backup / Restore & Formatted Notes Export
+    suspend fun exportBackupJson(): String = repository.createBackupJson()
+
+    suspend fun exportNotesText(): String = repository.createFormattedNotesText()
+
+    fun importBackupJson(rawJson: String) {
+        viewModelScope.launch {
+            _backupFeedbackState.value = AiTaskState.Loading
+            val result = repository.restoreFromBackupJson(rawJson)
+            _backupFeedbackState.value = result.fold(
+                onSuccess = { AiTaskState.Success(it) },
+                onFailure = { AiTaskState.Error(it.message ?: "ব্যাকআপ পুনরুদ্ধার ব্যর্থ হয়েছে।") }
+            )
+        }
+    }
+
+    fun notifyBackupSuccess(message: String) {
+        _backupFeedbackState.value = AiTaskState.Success(message)
+    }
+
+    fun notifyBackupError(message: String) {
+        _backupFeedbackState.value = AiTaskState.Error(message)
+    }
+
+    fun clearBackupFeedback() {
+        _backupFeedbackState.value = AiTaskState.Idle
     }
 
     class Factory(private val repository: StudyRepository) : ViewModelProvider.Factory {

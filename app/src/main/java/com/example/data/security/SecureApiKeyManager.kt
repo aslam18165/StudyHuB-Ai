@@ -6,9 +6,13 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.core.content.edit
 import com.example.data.local.AiProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -29,8 +33,20 @@ data class ApiKeySnapshot(
 class SecureApiKeyManager(context: Context) {
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    private val _snapshotFlow = MutableStateFlow(buildSnapshot())
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val _snapshotFlow = MutableStateFlow(
+        ApiKeySnapshot(
+            isSaved = prefs.contains(KEY_CIPHER) && prefs.contains(KEY_IV),
+            maskedPreview = if (prefs.contains(KEY_CIPHER)) "••••••••" else "সংরক্ষিত নয়"
+        )
+    )
     val snapshotFlow: StateFlow<ApiKeySnapshot> = _snapshotFlow.asStateFlow()
+
+    init {
+        ioScope.launch {
+            _snapshotFlow.value = buildSnapshot()
+        }
+    }
 
     fun saveApiKey(rawKey: String) {
         val cleaned = sanitizeKey(rawKey)

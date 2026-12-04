@@ -5,6 +5,9 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import com.example.data.local.AiProvider
 import com.example.data.local.ChapterDraftItem
+import com.example.data.local.FlashcardDraftItem
+import com.example.data.local.PracticeQuestionDraftItem
+import com.example.data.local.QuestionType
 import com.example.data.local.SyllabusDraftItem
 import com.example.data.security.SecureApiKeyManager
 import kotlinx.coroutines.Dispatchers
@@ -24,10 +27,16 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 /**
- * Optional online AI client supporting BOTH Google Gemini and OpenAI API keys.
- * All AI outputs are strictly returned as unverified drafts for user review before saving to SQLite.
+ * Optional online AI client supporting BOTH Google Gemini (with live model discovery)
+ * and OpenAI API keys. All AI outputs remain unverified drafts until user approval.
  */
 class GeminiRestService(private val context: Context) {
+
+    @Volatile
+    private var cachedGeminiModel: String? = null
+
+    @Volatile
+    private var cachedOpenAiModel: String? = null
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -44,10 +53,12 @@ class GeminiRestService(private val context: Context) {
     }
 
     fun resolveProvider(apiKey: String, preferredProvider: AiProvider): AiProvider {
+        val clean = SecureApiKeyManager.sanitizeKey(apiKey)
+        // Unambiguous key prefixes always route to the matching provider when AUTO is selected
         return when (preferredProvider) {
             AiProvider.OPENAI -> AiProvider.OPENAI
             AiProvider.GEMINI -> AiProvider.GEMINI
-            AiProvider.AUTO -> SecureApiKeyManager.detectProviderFromKey(apiKey)
+            AiProvider.AUTO -> SecureApiKeyManager.detectProviderFromKey(clean)
         }
     }
 
@@ -62,6 +73,10 @@ class GeminiRestService(private val context: Context) {
         if (cleanKey.isEmpty()) {
             return@withContext Result.failure(IllegalArgumentException("অনুগ্রহ করে একটি বৈধ API কী লিখুন।"))
         }
+
+        // Clear stale cached models on explicit re-test
+        cachedGeminiModel = null
+        cachedOpenAiModel = null
 
         val provider = resolveProvider(cleanKey, preferredProvider)
         when (provider) {
@@ -218,6 +233,126 @@ class GeminiRestService(private val context: Context) {
         callAiText(apiKey, preferredProvider, prompt, expectJson = false)
     }
 
+    suspend fun generateFlashcardDrafts(
+        apiKey: String,
+        preferredProvider: AiProvider,
+        subjectName: String,
+        paperLabel: String,
+        chapterTitle: String,
+        existingTopics: List<String>
+    ): Result<List<FlashcardDraftItem>> = withContext(Dispatchers.IO) {
+        val topicsContext = if (existingTopics.isEmpty()) "সাধারণ বিষয়বস্তু" else existingTopics.joinToString(", ")
+        val prompt = """
+            Bangladesh HSC student studying: $subjectName ($paperLabel) - Chapter: $chapterTitle.
+            Topics: $topicsContext.
+            Create 4 concise Bengali active-recall study flashcards (definition, formula, key difference, or principle).
+            IMPORTANT: Never invent fake official NCTB circular numbers or claim guaranteed board exam questions.
+            Respond ONLY with valid JSON array, no markdown fences, using this exact schema:
+            [{"frontText":"...","backText":"..."}]
+        """.trimIndent()
+
+        val textResult = callAiText(apiKey, preferredProvider, prompt, expectJson = true)
+        textResult.mapCatching { rawText ->
+            val jsonArray = extractJsonArray(rawText)
+                ?: throw IllegalStateException("AI থেকে সঠিক ফ্ল্যাশকার্ড ফরম্যাট পাওয়া যায়নি।")
+            val items = mutableListOf<FlashcardDraftItem>()
+            for (i in 0 until jsonArray.length()) {
+                val obj = jsonArray.optJSONObject(i) ?: continue
+                val front = obj.optString("frontText").trim()
+                val back = obj.optString("backText").trim()
+                if (front.isNotEmpty() && back.isNotEmpty()) {
+                    items.add(
+                        FlashcardDraftItem(
+                            id = UUID.randomUUID().toString(),
+                            frontText = front,
+                            backText = back,
+                            isSelected = true
+                        )
+                    )
+                }
+            }
+            if (items.isEmpty()) {
+                throw IllegalStateException("কোনো খসড়া ফ্ল্যাশকার্ড তৈরি হয়নি।")
+            }
+            items
+        }
+    }
+
+    suspend fun generatePracticeQuestionDrafts(
+        apiKey: String,
+        preferredProvider: AiProvider,
+        subjectName: String,
+        paperLabel: String,
+        chapterTitle: String,
+        questionType: String,
+        existingTopics: List<String>
+    ): Result<List<PracticeQuestionDraftItem>> = withContext(Dispatchers.IO) {
+        val topicsContext = if (existingTopics.isEmpty()) chapterTitle else existingTopics.joinToString(", ")
+        val prompt = if (questionType == QuestionType.CQ) {
+            """
+            Bangladesh HSC practice Creative Question (সৃজনশীল প্রশ্ন - CQ) for $subjectName ($paperLabel), Chapter: $chapterTitle.
+            Topics: $topicsContext.
+            Create 2 HSC-style Bengali CQ items (উদ্দীপক ও ক, খ, গ, ঘ প্রশ্ন + সংক্ষিপ্ত মূল সমাধান নির্দেশিকা) for practice review.
+            IMPORTANT: Do NOT invent fake official NCTB board year citations.
+            Respond ONLY with valid JSON array, no markdown fences, using this exact schema:
+            [{"promptText":"উদ্দীপক...","optionA":"ক) ...","optionB":"খ) ...","optionC":"গ) ...","optionD":"ঘ) ...","correctAnswer":"সংক্ষিপ্ত মূল পয়েন্ট","explanationText":"গ ও ঘ সমাধানের ধাপ"}]
+            """.trimIndent()
+        } else {
+            """
+            Bangladesh HSC practice MCQ for $subjectName ($paperLabel), Chapter: $chapterTitle.
+            Topics: $topicsContext.
+            Create 4 clear Bengali multiple-choice questions for practice review.
+            IMPORTANT: Do NOT invent fake official NCTB board year citations.
+            Respond ONLY with valid JSON array, no markdown fences, using this exact schema:
+            [{"promptText":"প্রশ্ন...","optionA":"...","optionB":"...","optionC":"...","optionD":"...","correctAnswer":"A","explanationText":"ব্যাখ্যা..."}]
+            Note: correctAnswer MUST be strictly one of "A", "B", "C", or "D".
+            """.trimIndent()
+        }
+
+        val textResult = callAiText(apiKey, preferredProvider, prompt, expectJson = true)
+        textResult.mapCatching { rawText ->
+            val jsonArray = extractJsonArray(rawText)
+                ?: throw IllegalStateException("AI থেকে সঠিক প্রশ্ন ফরম্যাট পাওয়া যায়নি।")
+            val items = mutableListOf<PracticeQuestionDraftItem>()
+            for (i in 0 until jsonArray.length()) {
+                val obj = jsonArray.optJSONObject(i) ?: continue
+                val promptText = obj.optString("promptText").trim()
+                if (promptText.isEmpty()) continue
+                val rawAns = obj.optString("correctAnswer").trim()
+                val normalizedAns = if (questionType == QuestionType.MCQ) {
+                    val upper = rawAns.uppercase()
+                    when {
+                        upper.startsWith("A") || rawAns.startsWith("ক") -> "A"
+                        upper.startsWith("B") || rawAns.startsWith("খ") -> "B"
+                        upper.startsWith("C") || rawAns.startsWith("গ") -> "C"
+                        upper.startsWith("D") || rawAns.startsWith("ঘ") -> "D"
+                        else -> "A"
+                    }
+                } else {
+                    rawAns
+                }
+                items.add(
+                    PracticeQuestionDraftItem(
+                        id = UUID.randomUUID().toString(),
+                        questionType = questionType,
+                        promptText = promptText,
+                        optionA = obj.optString("optionA").trim(),
+                        optionB = obj.optString("optionB").trim(),
+                        optionC = obj.optString("optionC").trim(),
+                        optionD = obj.optString("optionD").trim(),
+                        correctAnswer = normalizedAns,
+                        explanationText = obj.optString("explanationText").trim(),
+                        isSelected = true
+                    )
+                )
+            }
+            if (items.isEmpty()) {
+                throw IllegalStateException("কোনো খসড়া প্রশ্ন তৈরি হয়নি।")
+            }
+            items
+        }
+    }
+
     private fun extractJsonArray(rawText: String): JSONArray? {
         val cleaned = rawText
             .replace("```json", "")
@@ -258,65 +393,64 @@ class GeminiRestService(private val context: Context) {
 
         val provider = resolveProvider(cleanKey, preferredProvider)
         return when (provider) {
-            AiProvider.OPENAI -> callOpenAiChat(cleanKey, prompt)
-            AiProvider.GEMINI, AiProvider.AUTO -> callGeminiWithFallback(cleanKey, prompt, expectJson)
+            AiProvider.OPENAI -> callOpenAiWithFallback(cleanKey, prompt, maxTokens = null)
+            AiProvider.GEMINI, AiProvider.AUTO -> callGeminiWithDiscovery(cleanKey, prompt, expectJson, maxTokens = null)
         }
     }
 
     private fun testOpenAiKey(cleanKey: String): Result<String> {
-        return runCatching {
-            val payload = JSONObject().apply {
-                put("model", OPENAI_MODEL)
-                put(
-                    "messages",
-                    JSONArray().put(
-                        JSONObject()
-                            .put("role", "user")
-                            .put("content", "Reply with OK")
-                    )
-                )
-                put("max_tokens", 5)
-            }
-            val body = payload.toString().toRequestBody(JSON_MEDIA_TYPE)
-            val request = Request.Builder()
-                .url(OPENAI_CHAT_URL)
-                .addHeader("Authorization", "Bearer $cleanKey")
-                .addHeader("Content-Type", "application/json")
-                .post(body)
-                .build()
-
-            client.newCall(request).execute().use { response ->
-                val rawBody = response.body?.string().orEmpty()
-                if (response.isSuccessful) {
-                    "সংযোগ সফল! OpenAI API কী কার্যকর রয়েছে।"
-                } else {
-                    throw IllegalStateException(extractApiError("OpenAI", rawBody, response.code))
-                }
-            }
-        }.recoverCatching { throw mapToReadableError(it) }
+        val res = callOpenAiWithFallback(cleanKey, "Reply with OK", maxTokens = 16)
+        return res.map {
+            val modelLabel = cachedOpenAiModel ?: OPENAI_CANDIDATE_MODELS.first()
+            "সংযোগ সফল! OpenAI ($modelLabel) কার্যকর রয়েছে।"
+        }
     }
 
     private fun testGeminiKey(cleanKey: String): Result<String> {
-        val result = callGeminiModel(cleanKey, GEMINI_PRIMARY_MODEL, "Reply with OK", expectJson = false, maxTokens = 8)
-        if (result.isSuccess) {
-            return Result.success("সংযোগ সফল! Google Gemini API কী কার্যকর রয়েছে।")
+        val res = callGeminiWithDiscovery(cleanKey, "Reply with OK", expectJson = false, maxTokens = 12)
+        return res.map {
+            val modelLabel = cachedGeminiModel ?: GEMINI_CANDIDATE_MODELS.first()
+            "সংযোগ সফল! Google Gemini ($modelLabel) কার্যকর রয়েছে।"
         }
-        val firstErr = result.exceptionOrNull()
-        val msg = firstErr?.message.orEmpty()
-        if (msg.contains("404") || msg.contains("not found", ignoreCase = true)) {
-            val fallback = callGeminiModel(cleanKey, GEMINI_FALLBACK_MODEL, "Reply with OK", expectJson = false, maxTokens = 8)
-            if (fallback.isSuccess) {
-                return Result.success("সংযোগ সফল! Google Gemini API কী কার্যকর রয়েছে।")
-            }
-            return Result.failure(fallback.exceptionOrNull() ?: firstErr!!)
-        }
-        return Result.failure(firstErr ?: IllegalStateException("Gemini API সংযোগ পরীক্ষা ব্যর্থ হয়েছে।"))
     }
 
-    private fun callOpenAiChat(cleanKey: String, prompt: String): Result<String> {
+    private fun callOpenAiWithFallback(
+        cleanKey: String,
+        prompt: String,
+        maxTokens: Int?
+    ): Result<String> {
+        val candidates = buildList {
+            cachedOpenAiModel?.let { add(it) }
+            OPENAI_CANDIDATE_MODELS.forEach { if (it !in this) add(it) }
+        }
+
+        var lastResult: Result<String> = Result.failure(IllegalStateException("OpenAI অনুরোধ ব্যর্থ হয়েছে।"))
+        for (model in candidates) {
+            val result = callOpenAiModel(cleanKey, model, prompt, maxTokens)
+            if (result.isSuccess) {
+                cachedOpenAiModel = model
+                return result
+            }
+            lastResult = result
+            val msg = result.exceptionOrNull()?.message.orEmpty()
+            val shouldTryNextModel = msg.contains("model", ignoreCase = true) &&
+                (msg.contains("404") || msg.contains("not found", ignoreCase = true) || msg.contains("does not exist", ignoreCase = true))
+            if (!shouldTryNextModel) {
+                return result
+            }
+        }
+        return lastResult
+    }
+
+    private fun callOpenAiModel(
+        cleanKey: String,
+        modelId: String,
+        prompt: String,
+        maxTokens: Int?
+    ): Result<String> {
         return runCatching {
             val payload = JSONObject().apply {
-                put("model", OPENAI_MODEL)
+                put("model", modelId)
                 put(
                     "messages",
                     JSONArray()
@@ -331,7 +465,9 @@ class GeminiRestService(private val context: Context) {
                                 .put("content", prompt)
                         )
                 )
-                put("temperature", 0.3)
+                if (maxTokens != null) {
+                    put("max_completion_tokens", maxTokens)
+                }
             }
 
             val body = payload.toString().toRequestBody(JSON_MEDIA_TYPE)
@@ -366,19 +502,101 @@ class GeminiRestService(private val context: Context) {
         }.recoverCatching { throw mapToReadableError(it) }
     }
 
-    private fun callGeminiWithFallback(
+    private fun callGeminiWithDiscovery(
         cleanKey: String,
         prompt: String,
-        expectJson: Boolean
+        expectJson: Boolean,
+        maxTokens: Int?
     ): Result<String> {
-        val primary = callGeminiModel(cleanKey, GEMINI_PRIMARY_MODEL, prompt, expectJson, maxTokens = null)
-        if (primary.isSuccess) return primary
+        val candidates = buildList {
+            cachedGeminiModel?.let { add(it) }
+            GEMINI_CANDIDATE_MODELS.forEach { if (it !in this) add(it) }
+        }.toMutableList()
 
-        val errMsg = primary.exceptionOrNull()?.message.orEmpty()
-        if (errMsg.contains("404") || errMsg.contains("not found", ignoreCase = true)) {
-            return callGeminiModel(cleanKey, GEMINI_FALLBACK_MODEL, prompt, expectJson, maxTokens = null)
+        var lastResult: Result<String> = Result.failure(IllegalStateException("Gemini API সংযোগ ব্যর্থ হয়েছে।"))
+        var triedDiscovery = false
+
+        var index = 0
+        while (index < candidates.size) {
+            val modelId = candidates[index++]
+            val result = callGeminiModel(cleanKey, modelId, prompt, expectJson, maxTokens)
+            if (result.isSuccess) {
+                cachedGeminiModel = modelId
+                return result
+            }
+            lastResult = result
+            val msg = result.exceptionOrNull()?.message.orEmpty()
+            val isModelMissing = msg.contains("404") ||
+                msg.contains("not found", ignoreCase = true) ||
+                msg.contains("no longer available", ignoreCase = true) ||
+                msg.contains("not supported for generateContent", ignoreCase = true)
+
+            if (!isModelMissing) {
+                // Retry once without responseMimeType if a preview model rejected JSON mime type (400)
+                if (expectJson && msg.contains("400") && msg.contains("responseMimeType", ignoreCase = true)) {
+                    val plainRetry = callGeminiModel(cleanKey, modelId, prompt, expectJson = false, maxTokens = maxTokens)
+                    if (plainRetry.isSuccess) {
+                        cachedGeminiModel = modelId
+                        return plainRetry
+                    }
+                    return plainRetry
+                }
+                return result
+            }
+
+            // On first 404, query Google's live /v1beta/models list for this key and append active models
+            if (!triedDiscovery) {
+                triedDiscovery = true
+                val discovered = discoverActiveGeminiModels(cleanKey)
+                discovered.forEach { m ->
+                    if (m !in candidates) candidates.add(index, m)
+                }
+            }
         }
-        return primary
+        return lastResult
+    }
+
+    private fun discoverActiveGeminiModels(cleanKey: String): List<String> {
+        val encodedKey = URLEncoder.encode(cleanKey, StandardCharsets.UTF_8.name())
+        val url = "https://generativelanguage.googleapis.com/v1beta/models?key=$encodedKey"
+        val request = Request.Builder().url(url).get().build()
+
+        return runCatching {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return emptyList()
+                val rawBody = response.body?.string().orEmpty()
+                val modelsArr = JSONObject(rawBody).optJSONArray("models") ?: return emptyList()
+                val eligible = mutableListOf<String>()
+                for (i in 0 until modelsArr.length()) {
+                    val obj = modelsArr.optJSONObject(i) ?: continue
+                    val fullName = obj.optString("name").removePrefix("models/").trim()
+                    if (!fullName.startsWith("gemini", ignoreCase = true)) continue
+                    // Skip image/embedding/tts/robotics specialized models
+                    if (fullName.contains("embedding", ignoreCase = true) ||
+                        fullName.contains("tts", ignoreCase = true) ||
+                        fullName.contains("image", ignoreCase = true) ||
+                        fullName.contains("robotics", ignoreCase = true)
+                    ) continue
+
+                    val methods = obj.optJSONArray("supportedGenerationMethods") ?: continue
+                    var supportsGenerateContent = false
+                    for (m in 0 until methods.length()) {
+                        if (methods.optString(m) == "generateContent") {
+                            supportsGenerateContent = true
+                            break
+                        }
+                    }
+                    if (supportsGenerateContent) {
+                        eligible.add(fullName)
+                    }
+                }
+                // Prefer newest Flash models first, then other Gemini models
+                eligible.sortedWith(
+                    compareByDescending<String> { it.contains("flash", ignoreCase = true) }
+                        .thenByDescending { it }
+                )
+            }
+        }.getOrDefault(emptyList())
     }
 
     private fun callGeminiModel(
@@ -388,9 +606,10 @@ class GeminiRestService(private val context: Context) {
         expectJson: Boolean,
         maxTokens: Int?
     ): Result<String> {
+        val normalizedId = modelId.removePrefix("models/")
         val encodedKey = URLEncoder.encode(cleanKey, StandardCharsets.UTF_8.name())
         val url =
-            "https://generativelanguage.googleapis.com/v1beta/models/$modelId:generateContent?key=$encodedKey"
+            "https://generativelanguage.googleapis.com/v1beta/models/$normalizedId:generateContent?key=$encodedKey"
 
         val payload = JSONObject().apply {
             put(
@@ -473,10 +692,17 @@ class GeminiRestService(private val context: Context) {
         val errorObj = runCatching { JSONObject(bodyStr).optJSONObject("error") }.getOrNull()
         val parsedMsg = errorObj?.optString("message")?.trim().orEmpty()
         val errorCode = errorObj?.optString("code")?.trim().orEmpty()
+        val errorType = errorObj?.optString("type")?.trim().orEmpty()
+
+        val isQuotaExhausted = errorCode.equals("insufficient_quota", ignoreCase = true) ||
+            errorType.equals("insufficient_quota", ignoreCase = true) ||
+            parsedMsg.contains("insufficient_quota", ignoreCase = true) ||
+            parsedMsg.contains("exceeded your current quota", ignoreCase = true) ||
+            parsedMsg.contains("check your plan and billing", ignoreCase = true)
 
         return when {
-            errorCode == "insufficient_quota" ->
-                "$providerLabel অ্যাকাউন্টের কোটা বা বিলিং ব্যালেন্স শেষ হয়ে গেছে।"
+            isQuotaExhausted ->
+                "$providerLabel অ্যাকাউন্টের ফ্রি ক্রেডিট বা বিলিং ব্যালেন্স শেষ ($statusCode)। $providerLabel বিলিংয়ে ক্রেডিট যোগ করুন অথবা ফ্রি Google Gemini API কী ব্যবহার করুন।"
             statusCode == 401 ->
                 "$providerLabel API কী সঠিক নয় বা মেয়াদোত্তীর্ণ হয়েছে (কোড 401)।"
             statusCode == 403 ->
@@ -486,7 +712,8 @@ class GeminiRestService(private val context: Context) {
                 "$providerLabel API কী বা অনুরোধ সঠিক নয় (কোড 400)।" +
                     if (parsedMsg.isNotEmpty()) " ($parsedMsg)" else ""
             statusCode == 429 ->
-                "$providerLabel অনুরোধের সীমা বা কোটা অতিক্রম করেছে (কোড 429)।"
+                "$providerLabel অনুরোধের সীমা অতিক্রম করেছে (কোড 429)।" +
+                    if (parsedMsg.isNotEmpty()) " ($parsedMsg)" else ""
             else -> if (parsedMsg.isNotEmpty()) {
                 "$providerLabel সার্ভার ত্রুটি ($statusCode): $parsedMsg"
             } else {
@@ -498,8 +725,15 @@ class GeminiRestService(private val context: Context) {
     companion object {
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private const val OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions"
-        private const val OPENAI_MODEL = "gpt-4o-mini"
-        private const val GEMINI_PRIMARY_MODEL = "gemini-2.5-flash"
-        private const val GEMINI_FALLBACK_MODEL = "gemini-2.0-flash"
+        private val OPENAI_CANDIDATE_MODELS = listOf(
+            "gpt-4o-mini",
+            "gpt-4.1-mini",
+            "gpt-4.1-nano"
+        )
+        private val GEMINI_CANDIDATE_MODELS = listOf(
+            "gemini-3.8-flash",
+            "gemini-3-flash",
+            "gemini-2.5-flash"
+        )
     }
 }

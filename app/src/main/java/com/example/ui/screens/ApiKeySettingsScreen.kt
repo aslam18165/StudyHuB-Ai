@@ -26,7 +26,6 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.WifiTethering
@@ -38,6 +37,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +49,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,6 +66,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.AiProvider
 import com.example.data.security.SecureApiKeyManager
 import com.example.ui.components.BackNavigationButton
+import com.example.ui.components.InfoIconButton
+import com.example.ui.components.StudyInfoDialog
 import com.example.ui.viewmodel.AiTaskState
 import com.example.ui.viewmodel.StudyHubViewModel
 
@@ -81,6 +84,7 @@ fun ApiKeySettingsScreen(
     var showRawKey by remember { mutableStateOf(false) }
     var feedbackBanner by remember { mutableStateOf<String?>(null) }
     var showClearConfirm by remember { mutableStateOf(false) }
+    var showInfoDialog by remember { mutableStateOf(false) }
 
     val cleanedInput = remember(keyInput) { SecureApiKeyManager.sanitizeKey(keyInput) }
     val detectedLabel = remember(cleanedInput, apiKeyStatus.selectedProvider) {
@@ -94,10 +98,20 @@ fun ApiKeySettingsScreen(
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                ),
                 navigationIcon = { BackNavigationButton(onClick = onBack) },
-                title = { Text("API কী ও AI সেটিংস") }
+                title = { Text("API কী ও AI সেটিংস") },
+                actions = {
+                    InfoIconButton(
+                        onClick = { showInfoDialog = true },
+                        modifier = Modifier.testTag("api_info_button")
+                    )
+                }
             )
         }
     ) { innerPadding ->
@@ -114,22 +128,22 @@ fun ApiKeySettingsScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Current Status Card
+                // Merged Card 1: Status + Offline Mode Switch
                 item {
+                    val isAiActive = apiKeyStatus.isSaved && !apiKeyStatus.preferOfflineMode
                     Card(
                         shape = MaterialTheme.shapes.large,
                         colors = CardDefaults.cardColors(
-                            containerColor = if (apiKeyStatus.isSaved && !apiKeyStatus.preferOfflineMode) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                            containerColor = if (isAiActive) {
+                                MaterialTheme.colorScheme.primaryContainer
                             } else {
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                                MaterialTheme.colorScheme.surfaceVariant
                             }
-                        ),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                        )
                     ) {
                         Column(
                             modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -138,7 +152,11 @@ fun ApiKeySettingsScreen(
                                 Icon(
                                     imageVector = Icons.Filled.Key,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary
+                                    tint = if (isAiActive) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    }
                                 )
                                 Text(
                                     text = if (apiKeyStatus.isSaved) {
@@ -154,25 +172,63 @@ fun ApiKeySettingsScreen(
                                 text = "মাস্ক করা অবস্থা: ${apiKeyStatus.maskedPreview}",
                                 style = MaterialTheme.typography.bodyMedium
                             )
-                            Text(
-                                text = "Google Gemini (AIza...) এবং OpenAI (sk-...) — উভয় API কী সমর্থিত। কী সরাসরি ডিভাইসে Android Keystore AES-256-GCM এনক্রিপশনে সংরক্ষিত থাকে।",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
                             )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.CloudOff,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                    Column {
+                                        Text(
+                                            text = "সম্পূর্ণ অফলাইন মোড",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = "চালু থাকলে কোনো AI বা নেটওয়ার্ক কল হবে না।",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Switch(
+                                    checked = apiKeyStatus.preferOfflineMode,
+                                    onCheckedChange = {
+                                        feedbackBanner = null
+                                        viewModel.setPreferOfflineMode(it)
+                                    },
+                                    modifier = Modifier.testTag("offline_mode_switch")
+                                )
+                            }
                         }
                     }
                 }
 
-                // AI Provider Selector (Auto / OpenAI / Gemini)
+                // Merged Card 2: AI Provider Selector + Add / Update / Test API Key Form
                 item {
                     Card(
-                        shape = MaterialTheme.shapes.medium,
+                        shape = MaterialTheme.shapes.large,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                     ) {
                         Column(
                             modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -184,16 +240,12 @@ fun ApiKeySettingsScreen(
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                                 Text(
-                                    text = "AI প্রোভাইডার নির্বাচন",
-                                    style = MaterialTheme.typography.titleSmall,
+                                    text = if (apiKeyStatus.isSaved) "AI প্রোভাইডার ও কী আপডেট" else "AI প্রোভাইডার ও কী যোগ করুন",
+                                    style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
-                            Text(
-                                text = "স্বয়ংক্রিয় রাখলে sk-... কী OpenAI হিসেবে এবং AIza... কী Gemini হিসেবে কাজ করবে।",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -212,76 +264,6 @@ fun ApiKeySettingsScreen(
                                     )
                                 }
                             }
-                        }
-                    }
-                }
-
-                // Offline Mode Toggle
-                item {
-                    Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.CloudOff,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                                Column {
-                                    Text(
-                                        text = "সম্পূর্ণ অফলাইন মোড চালু রাখুন",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        text = "চালু থাকলে কোনো AI বা নেটওয়ার্ক কল হবে না; সবকিছু SQLite এবং অফলাইন গাইড দিয়ে চলবে।",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Switch(
-                                checked = apiKeyStatus.preferOfflineMode,
-                                onCheckedChange = {
-                                    feedbackBanner = null
-                                    viewModel.setPreferOfflineMode(it)
-                                },
-                                modifier = Modifier.testTag("offline_mode_switch")
-                            )
-                        }
-                    }
-                }
-
-                // Add / Update API Key Form
-                item {
-                    Card(
-                        shape = MaterialTheme.shapes.medium,
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Text(
-                                text = if (apiKeyStatus.isSaved) "API কী পরিবর্তন বা পরীক্ষা করুন" else "OpenAI অথবা Gemini API কী যোগ করুন",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
 
                             OutlinedTextField(
                                 value = keyInput,
@@ -465,45 +447,6 @@ fun ApiKeySettingsScreen(
                     }
                 }
 
-                // Security Trade-off Disclosure Card
-                item {
-                    Card(
-                        shape = MaterialTheme.shapes.medium,
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f)
-                        ),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.3f))
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Security,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.secondary
-                                )
-                                Text(
-                                    text = "নিরাপত্তা ও গোপনীয়তা তথ্য",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Text(
-                                text = "• এই অ্যাপে কোনো ব্যাকএন্ড সার্ভার বা ক্লাউড সিঙ্ক নেই। আপনার দেওয়া কী কেবল আপনার ডিভাইসেই এনক্রিপ্ট হয়ে থাকে।\n" +
-                                    "• সরাসরি ডিভাইস থেকে OpenAI/Gemini API কল করলে আপনার ব্যক্তিগত কী ক্লায়েন্ট-সাইডে ব্যবহৃত হয়—তাই কী কারো সাথে শেয়ার করবেন না।\n" +
-                                    "• সর্বজনীন বা বাণিজ্যিক রিলিজের জন্য নিজস্ব কীয়ের বদলে সুরক্ষিত ব্যাকএন্ড প্রক্সি ব্যবহার করা উত্তম।",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-
                 // Clean Return to Offline Mode Button
                 item {
                     OutlinedButton(
@@ -523,6 +466,19 @@ fun ApiKeySettingsScreen(
                 }
             }
         }
+    }
+
+    if (showInfoDialog) {
+        StudyInfoDialog(
+            title = "API নিরাপত্তা ও গোপনীয়তা তথ্য",
+            items = listOf(
+                "ডিভাইস-কেন্দ্রিক এনক্রিপশন" to "আপনার দেওয়া কী সরাসরি ডিভাইসে Android Keystore AES-256-GCM এনক্রিপশনে সংরক্ষিত থাকে। অ্যাপে কোনো ব্যাকএন্ড সার্ভার বা ক্লাউড সিঙ্ক নেই।",
+                "সমর্থিত প্রোভাইডার" to "Google Gemini (AIza...) এবং OpenAI (sk-...) — উভয় কী সমর্থিত। স্বয়ংক্রিয় মোডে কী দেখে প্রোভাইডার শনাক্ত করা হয়।",
+                "ক্লায়েন্ট-সাইড সতর্কতা" to "সরাসরি ডিভাইস থেকে API কল করলে ব্যক্তিগত কী ক্লায়েন্ট-সাইডে ব্যবহৃত হয়—তাই কী কারো সাথে শেয়ার করবেন না।"
+            ),
+            footerNote = "সর্বজনীন বা বাণিজ্যিক রিলিজের জন্য নিজস্ব কীয়ের বদলে সুরক্ষিত ব্যাকএন্ড প্রক্সি ব্যবহার করা উত্তম।",
+            onDismiss = { showInfoDialog = false }
+        )
     }
 
     if (showClearConfirm) {

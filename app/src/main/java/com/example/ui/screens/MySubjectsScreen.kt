@@ -26,7 +26,6 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -44,6 +43,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,7 +61,9 @@ import com.example.data.repository.OfflineStudyGuidanceEngine.toBanglaDigits
 import com.example.ui.components.AddSubjectDialog
 import com.example.ui.components.BackNavigationButton
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.InfoIconButton
 import com.example.ui.components.PaperBadge
+import com.example.ui.components.StudyInfoDialog
 import com.example.ui.viewmodel.StudyHubViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -77,6 +79,7 @@ fun MySubjectsScreen(
     var selectedFilter by remember { mutableStateOf("সবগুলো") }
     var subjectToRemove by remember { mutableStateOf<SubjectWithStats?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var showInfoDialog by remember { mutableStateOf(false) }
 
     val filterOptions = listOf("সবগুলো", "ব্যবসায় শিক্ষা", "আবশ্যিক", "১ম পত্র", "২য় পত্র")
 
@@ -98,8 +101,12 @@ fun MySubjectsScreen(
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                ),
                 navigationIcon = { BackNavigationButton(onClick = onBack) },
                 title = {
                     Column {
@@ -114,6 +121,12 @@ fun MySubjectsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                },
+                actions = {
+                    InfoIconButton(
+                        onClick = { showInfoDialog = true },
+                        modifier = Modifier.testTag("my_subjects_info_button")
+                    )
                 }
             )
         },
@@ -139,32 +152,6 @@ fun MySubjectsScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                item {
-                    Card(
-                        shape = MaterialTheme.shapes.medium,
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
-                        ),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Info,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = "আপনার HSC সিলেবাসে যেসব বিষয় নেই (যেমন ঐচ্ছিক বা চতুর্থ বিষয় বাদ দিতে চাইলে), ডানপাশের মুছুন আইকনে ট্যাপ করে তালিকা থেকে বাদ দিতে পারেন। বাদ দেওয়া বিষয় অফলাইন SQLite থেকে মুছে যাবে।",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                    }
-                }
-
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
@@ -310,6 +297,20 @@ fun MySubjectsScreen(
                 viewModel.addSubject(name, paper, category, code)
                 showAddDialog = false
             }
+        )
+    }
+
+    if (showInfoDialog) {
+        val totalChapters = subjectsWithStats.sumOf { it.totalChapters }
+        StudyInfoDialog(
+            title = "আমার বিষয় তালিকা (তথ্য)",
+            items = listOf(
+                "সক্রিয় বিষয় ও অধ্যায়" to "বর্তমানে ${toBanglaDigits(subjectsWithStats.size)}টি বিষয় এবং ${toBanglaDigits(totalChapters)}টি অধ্যায় তালিকাভুক্ত আছে।",
+                "বিষয় বাদ দেওয়া" to "আপনার HSC সিলেবাসে যেসব বিষয় নেই (যেমন ঐচ্ছিক বা চতুর্থ বিষয়), ডানপাশের মুছুন আইকনে ট্যাপ করে তালিকা থেকে বাদ দিতে পারেন।",
+                "অফলাইন SQLite সংরক্ষণ" to "বিষয় যোগ বা বাদ দিলে তা সরাসরি ডিভাইসের অফলাইন ডাটাবেসে সংরক্ষিত হয়।"
+            ),
+            footerNote = "নতুন বিষয় যোগ করতে নিচের '+' বোতামে ট্যাপ করুন।",
+            onDismiss = { showInfoDialog = false }
         )
     }
 }

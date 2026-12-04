@@ -19,14 +19,18 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ListAlt
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -37,6 +41,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -65,7 +70,9 @@ import com.example.data.local.VerificationStatus
 import com.example.data.repository.OfflineStudyGuidanceEngine.toBanglaDigits
 import com.example.ui.components.AddTopicAndMissingChaptersSheet
 import com.example.ui.components.BackNavigationButton
+import com.example.ui.components.ChapterPrioritySelectorRow
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.SectionHeaderRow
 import com.example.ui.components.VerificationBadge
 import com.example.ui.viewmodel.AiTaskState
 import com.example.ui.viewmodel.StudyHubViewModel
@@ -79,9 +86,12 @@ fun ChapterDetailsScreen(
     chapterId: Long,
     viewModel: StudyHubViewModel,
     onBack: () -> Unit,
+    onOpenPractice: (Long) -> Unit,
     onOpenApiKeySettings: () -> Unit
 ) {
     val details by viewModel.observeChapterDetails(chapterId).collectAsStateWithLifecycle(initialValue = null)
+    val flashcards by viewModel.observeFlashcardsForChapter(chapterId).collectAsStateWithLifecycle(initialValue = emptyList())
+    val practiceQuestions by viewModel.observePracticeQuestionsForChapter(chapterId).collectAsStateWithLifecycle(initialValue = emptyList())
     val apiKeyStatus by viewModel.apiKeyStatus.collectAsStateWithLifecycle()
     val chapterAiDraftScoped by viewModel.chapterAiDraftState.collectAsStateWithLifecycle()
     val chapterAiDraftState = chapterAiDraftScoped.stateFor(chapterId)
@@ -192,18 +202,18 @@ fun ChapterDetailsScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Status, Completion & Verification Card
+                // Status, Completion, Priority & Verification Card
                 item {
                     Card(
                         shape = MaterialTheme.shapes.large,
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.surface
                         ),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Column(
                             modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             if (d.chapter.summaryBn.isNotBlank()) {
                                 Text(
@@ -258,31 +268,87 @@ fun ChapterDetailsScreen(
                                     label = { Text(if (d.chapter.isBookmarked) "বুকমার্ক করা" else "বুকমার্ক") }
                                 )
                             }
+
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                            ChapterPrioritySelectorRow(
+                                selectedPriority = d.chapter.priorityLevel,
+                                onSelect = { viewModel.setChapterPriority(chapterId, it) }
+                            )
+                        }
+                    }
+                }
+
+                // Flashcards & CQ/MCQ Practice Card
+                item {
+                    SectionHeaderRow(
+                        icon = Icons.Filled.Quiz,
+                        title = "রিভিশন ও প্র্যাকটিস"
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Card(
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+                        ),
+                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Style,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = "ফ্ল্যাশকার্ড • CQ ও MCQ",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "ফ্ল্যাশকার্ড: ${toBanglaDigits(flashcards.size)}টি • প্রশ্ন ব্যাংক: ${toBanglaDigits(practiceQuestions.size)}টি",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Button(
+                                onClick = { onOpenPractice(chapterId) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("open_chapter_practice_button")
+                            ) {
+                                Icon(Icons.Filled.Quiz, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("ফ্ল্যাশকার্ড ও প্রশ্ন প্র্যাকটিস খুলুন")
+                            }
                         }
                     }
                 }
 
                 // Topics & Subtopics Header
                 item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "টপিক ও উপ-টপিক (${toBanglaDigits(d.completedTopicCount)}/${toBanglaDigits(d.totalTopicCount)})",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        TextButton(
-                            onClick = { showAddTopicDialog = true },
-                            modifier = Modifier.testTag("add_topic_button")
-                        ) {
-                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("টপিক যোগ করুন")
-                        }
-                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    SectionHeaderRow(
+                        icon = Icons.AutoMirrored.Filled.ListAlt,
+                        title = "টপিক ও উপ-টপিক",
+                        badgeText = "${toBanglaDigits(d.completedTopicCount)}/${toBanglaDigits(d.totalTopicCount)}",
+                        actionLabel = "+ টপিক যোগ",
+                        onActionClick = { showAddTopicDialog = true },
+                        actionTestTag = "add_topic_button"
+                    )
                 }
 
                 if (d.topics.isEmpty()) {
@@ -307,10 +373,17 @@ fun ChapterDetailsScreen(
 
                 // Offline Notes Editor (SQLite)
                 item {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    SectionHeaderRow(
+                        icon = Icons.Filled.Description,
+                        title = "অফলাইন নোট"
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
                     Card(
                         shape = MaterialTheme.shapes.large,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Column(
                             modifier = Modifier.padding(16.dp),
@@ -391,7 +464,7 @@ fun ChapterDetailsScreen(
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f)
                         ),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.3f))
+                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Column(
                             modifier = Modifier.padding(16.dp),
@@ -608,7 +681,7 @@ private fun TopicItemCard(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(
             modifier = Modifier

@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.local.AiProvider
 import com.example.data.local.DailyIntensity
+import com.example.data.local.ThemeColorPreset
 import com.example.data.local.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -28,11 +29,17 @@ class AppPreferences(private val context: Context) {
         val INITIAL_SEED_DONE = booleanPreferencesKey("initial_seed_done")
         val TARGET_DAYS = intPreferencesKey("target_days")
         val AI_PROVIDER = stringPreferencesKey("ai_provider")
+        val THEME_COLOR_PRESET = stringPreferencesKey("theme_color_preset")
     }
 
     val themeMode: Flow<ThemeMode> = context.studyHubDataStore.data.map { prefs ->
         val raw = prefs[Keys.THEME_MODE] ?: ThemeMode.SYSTEM.name
         runCatching { ThemeMode.valueOf(raw) }.getOrDefault(ThemeMode.SYSTEM)
+    }
+
+    val themeColorPreset: Flow<ThemeColorPreset> = context.studyHubDataStore.data.map { prefs ->
+        val raw = prefs[Keys.THEME_COLOR_PRESET] ?: ThemeColorPreset.DYNAMIC.name
+        runCatching { ThemeColorPreset.valueOf(raw) }.getOrDefault(ThemeColorPreset.DYNAMIC)
     }
 
     val dailyIntensity: Flow<DailyIntensity> = context.studyHubDataStore.data.map { prefs ->
@@ -64,6 +71,10 @@ class AppPreferences(private val context: Context) {
 
     suspend fun setThemeMode(mode: ThemeMode) {
         context.studyHubDataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setThemeColorPreset(preset: ThemeColorPreset) {
+        context.studyHubDataStore.edit { it[Keys.THEME_COLOR_PRESET] = preset.name }
     }
 
     suspend fun setDailyIntensity(intensity: DailyIntensity) {

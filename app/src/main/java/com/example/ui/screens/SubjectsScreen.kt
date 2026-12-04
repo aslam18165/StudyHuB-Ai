@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -30,8 +31,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
@@ -40,6 +39,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -60,8 +60,10 @@ import com.example.data.local.SubjectWithStats
 import com.example.data.repository.OfflineStudyGuidanceEngine.toBanglaDigits
 import com.example.ui.components.AddSubjectDialog
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.InfoIconButton
 import com.example.ui.components.LabeledProgressBar
 import com.example.ui.components.PaperBadge
+import com.example.ui.components.StudyInfoDialog
 import com.example.ui.viewmodel.StudyHubViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -70,6 +72,7 @@ fun SubjectsScreen(
     viewModel: StudyHubViewModel,
     onOpenSubject: (Long) -> Unit,
     onOpenMySubjects: () -> Unit,
+    onOpenSearch: () -> Unit,
     contentWindowInsets: WindowInsets = WindowInsets.statusBars
 ) {
     val subjectsWithStats by viewModel.subjectsWithStats.collectAsStateWithLifecycle()
@@ -77,6 +80,7 @@ fun SubjectsScreen(
     var searchQuery by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf("সবগুলো") }
     var showAddSubjectDialog by remember { mutableStateOf(false) }
+    var showInfoDialog by remember { mutableStateOf(false) }
 
     val filterOptions = listOf("সবগুলো", "১ম পত্র", "২য় পত্র", "ব্যবসায় শিক্ষা", "আবশ্যিক")
 
@@ -98,6 +102,7 @@ fun SubjectsScreen(
 
     Scaffold(
         contentWindowInsets = contentWindowInsets,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -118,6 +123,15 @@ fun SubjectsScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = onOpenSearch,
+                        modifier = Modifier.testTag("subjects_search_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Search,
+                            contentDescription = "গ্লোবাল সার্চ"
+                        )
+                    }
                     TextButton(
                         onClick = onOpenMySubjects,
                         modifier = Modifier.testTag("subjects_manage_button")
@@ -130,13 +144,20 @@ fun SubjectsScreen(
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("যোগ/বাদ")
                     }
+                    InfoIconButton(
+                        onClick = { showInfoDialog = true },
+                        modifier = Modifier.testTag("subjects_info_button")
+                    )
                 }
             )
         },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { showAddSubjectDialog = true },
-                modifier = Modifier.testTag("add_subject_fab")
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .padding(bottom = 84.dp)
+                    .testTag("add_subject_fab")
             ) {
                 Icon(Icons.Filled.Add, contentDescription = "নতুন বিষয় যোগ করুন")
             }
@@ -152,10 +173,10 @@ fun SubjectsScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = 720.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                item {
+                item(key = "subjects_search_header") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedTextField(
                             value = searchQuery,
@@ -196,7 +217,7 @@ fun SubjectsScreen(
                 }
 
                 if (filteredSubjects.isEmpty()) {
-                    item {
+                    item(key = "subjects_empty") {
                         EmptyStateCard(
                             icon = Icons.AutoMirrored.Filled.MenuBook,
                             title = "কোনো বিষয় পাওয়া যায়নি",
@@ -212,7 +233,13 @@ fun SubjectsScreen(
                     }
                 }
 
-                item { Spacer(modifier = Modifier.height(76.dp)) }
+                item(key = "subjects_bottom_spacer") {
+                    Spacer(
+                        modifier = Modifier
+                            .navigationBarsPadding()
+                            .height(104.dp)
+                    )
+                }
             }
         }
     }
@@ -226,6 +253,23 @@ fun SubjectsScreen(
             }
         )
     }
+
+    if (showInfoDialog) {
+        val totalChapters = subjectsWithStats.sumOf { it.totalChapters }
+        val completedChapters = subjectsWithStats.sumOf { it.completedChapters }
+        val totalNotes = subjectsWithStats.sumOf { it.notesCount }
+        val totalBookmarks = subjectsWithStats.sumOf { it.bookmarkedChapters }
+        StudyInfoDialog(
+            title = "HSC বিষয়সমূহ (বিস্তারিত)",
+            items = listOf(
+                "সক্রিয় বিষয়" to "${toBanglaDigits(subjectsWithStats.size)}টি বিষয় সক্রিয় রয়েছে।",
+                "মোট অধ্যায় অগ্রগতি" to "${toBanglaDigits(completedChapters)}/${toBanglaDigits(totalChapters)}টি অধ্যায় সম্পন্ন হয়েছে।",
+                "নোট ও বুকমার্ক" to "সংরক্ষিত নোট ${toBanglaDigits(totalNotes)}টি এবং বুকমার্ক করা অধ্যায় ${toBanglaDigits(totalBookmarks)}টি।"
+            ),
+            footerNote = "কোনো বিষয় তালিকা থেকে বাদ দিতে বা যোগ করতে উপরের 'যোগ/বাদ' বোতামে ট্যাপ করুন।",
+            onDismiss = { showInfoDialog = false }
+        )
+    }
 }
 
 @Composable
@@ -233,15 +277,15 @@ private fun SubjectProgressCard(
     item: SubjectWithStats,
     onClick: () -> Unit
 ) {
-    Card(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
             .clickable(onClick = onClick)
             .testTag("subject_card_${item.subject.id}"),
         shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
             modifier = Modifier.padding(16.dp),

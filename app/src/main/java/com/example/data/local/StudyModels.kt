@@ -1,9 +1,18 @@
 package com.example.data.local
 
 enum class ThemeMode(val labelBn: String) {
-    SYSTEM("সিস্টেম অনুযায়ী"),
-    LIGHT("লাইট থিম"),
-    DARK("ডার্ক থিম")
+    SYSTEM("সিস্টেম"),
+    LIGHT("লাইট"),
+    DARK("ডার্ক")
+}
+
+enum class ThemeColorPreset(val labelBn: String) {
+    DYNAMIC("ডাইনামিক"),
+    INDIGO("ইন্ডিগো"),
+    EMERALD("এমেরাল্ড"),
+    PURPLE("পার্পল"),
+    TEAL("টিল"),
+    AMBER("অ্যাম্বার")
 }
 
 enum class AiProvider(val labelBn: String, val shortLabel: String) {
@@ -81,7 +90,8 @@ data class DailyRecommendationItem(
     val chapterTitleBn: String,
     val pendingTopicTitles: List<String>,
     val reasonBn: String,
-    val isBookmarked: Boolean
+    val isBookmarked: Boolean,
+    val priorityLevel: String = ChapterPriority.NORMAL
 )
 
 data class DailyStudyGuidance(
@@ -110,6 +120,40 @@ data class ChapterDraftItem(
     val titleBn: String,
     val summaryBn: String,
     val isSelected: Boolean = true
+)
+
+data class FlashcardDraftItem(
+    val id: String,
+    val frontText: String,
+    val backText: String,
+    val isSelected: Boolean = true
+)
+
+data class PracticeQuestionDraftItem(
+    val id: String,
+    val questionType: String,
+    val promptText: String,
+    val optionA: String = "",
+    val optionB: String = "",
+    val optionC: String = "",
+    val optionD: String = "",
+    val correctAnswer: String = "",
+    val explanationText: String = "",
+    val isSelected: Boolean = true
+)
+
+data class StreakDayUi(
+    val dateKey: String,
+    val dayShortBn: String,
+    val isActive: Boolean,
+    val isToday: Boolean,
+    val activityCount: Int
+)
+
+data class StudyStreakSummary(
+    val currentStreakDays: Int = 0,
+    val activeThisWeekCount: Int = 0,
+    val weekDays: List<StreakDayUi> = emptyList()
 )
 
 data class StudySummaryStats(

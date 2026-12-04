@@ -1,14 +1,22 @@
 package com.example.data.repository
 
 import com.example.data.local.ChapterEntity
+import com.example.data.local.ChapterPriority
 import com.example.data.local.DailyIntensity
 import com.example.data.local.DailyRecommendationItem
 import com.example.data.local.DailyStudyGuidance
 import com.example.data.local.FocusProblemItem
 import com.example.data.local.FocusProblemType
+import com.example.data.local.StreakDayUi
+import com.example.data.local.StudyActivityDayEntity
+import com.example.data.local.StudyStreakSummary
 import com.example.data.local.SubjectEntity
 import com.example.data.local.SyllabusTopicEntity
 import com.example.data.local.VerificationStatus
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import kotlin.math.ceil
 
 /**
@@ -96,14 +104,21 @@ object OfflineStudyGuidanceEngine {
 
         // Deterministic priority scoring:
         // 1) Partially completed topics inside a chapter (finish started chapter first)
-        // 2) Bookmarked chapter (student marked as priority)
-        // 3) Business Studies core subject & lower subject completion ratio
-        // 4) Earlier chapter order
+        // 2) Chapter Priority level (BOARD_FOCUS > IMPORTANT > NORMAL)
+        // 3) Bookmarked chapter (student marked as priority)
+        // 4) Business Studies core subject & lower subject completion ratio
+        // 5) Earlier chapter order
         val prioritized = incompleteChapters.sortedWith(
             compareByDescending<ChapterEntity> { ch ->
                 val chTopics = topicsByChapter[ch.id].orEmpty()
                 val hasPartialProgress = chTopics.any { it.isCompleted } && chTopics.any { !it.isCompleted }
                 if (hasPartialProgress) 1 else 0
+            }.thenByDescending { ch ->
+                when (ch.priorityLevel) {
+                    ChapterPriority.BOARD_FOCUS -> 2
+                    ChapterPriority.IMPORTANT -> 1
+                    else -> 0
+                }
             }.thenByDescending { ch ->
                 if (ch.isBookmarked) 1 else 0
             }.thenBy { ch ->
@@ -155,8 +170,12 @@ object OfflineStudyGuidanceEngine {
             val reason = when {
                 chTopics.any { it.isCompleted } && pendingTopics.isNotEmpty() ->
                     "আংশিক পড়া শুরু হয়েছে — আজই শেষ করার জন্য উপযুক্ত"
+                ch.priorityLevel == ChapterPriority.BOARD_FOCUS ->
+                    "বোর্ড ফোকাস অধ্যায় — পরীক্ষার জন্য সর্বোচ্চ গুরুত্ব দিন"
                 ch.isBookmarked ->
                     "আপনি এটি বুকমার্ক করেছেন — অগ্রাধিকার তালিকায় রয়েছে"
+                ch.priorityLevel == ChapterPriority.IMPORTANT ->
+                    "গুরুত্বপূর্ণ চিহ্নিত অধ্যায় — নিয়মিত অনুশীলন করুন"
                 targetDays != null ->
                     "${toBanglaDigits(targetDays)} দিনের লক্ষ্যমাত্রা পূরণে আজকের অংশ"
                 (subjectCompletionRatio[ch.subjectId] ?: 0f) < 0.25f ->
@@ -174,7 +193,8 @@ object OfflineStudyGuidanceEngine {
                 chapterTitleBn = ch.titleBn,
                 pendingTopicTitles = allocatedTopics.map { it.titleBn },
                 reasonBn = reason,
-                isBookmarked = ch.isBookmarked
+                isBookmarked = ch.isBookmarked,
+                priorityLevel = ch.priorityLevel
             )
         }
 
@@ -315,6 +335,68 @@ object OfflineStudyGuidanceEngine {
         }
 
         return results.take(limit)
+    }
+
+    fun todayDateKey(nowMs: Long = System.currentTimeMillis()): String {
+        return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(nowMs))
+    }
+
+    fun computeStudyStreak(
+        activityDays: List<StudyActivityDayEntity>,
+        nowMs: Long = System.currentTimeMillis()
+    ): StudyStreakSummary {
+        val formatter = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val dayMap = activityDays.associateBy { it.dateKey }
+        val todayKey = formatter.format(Date(nowMs))
+
+        val weekDays = (6 downTo 0).map { daysAgo ->
+            val cal = Calendar.getInstance().apply {
+                timeInMillis = nowMs
+                add(Calendar.DAY_OF_YEAR, -daysAgo)
+            }
+            val key = formatter.format(cal.time)
+            val count = dayMap[key]?.completedCount ?: 0
+            StreakDayUi(
+                dateKey = key,
+                dayShortBn = dayOfWeekShortBn(cal.get(Calendar.DAY_OF_WEEK)),
+                isActive = count > 0,
+                isToday = key == todayKey,
+                activityCount = count
+            )
+        }
+
+        // Compute consecutive streak backwards from today (or yesterday if today hasn't logged yet)
+        val checkCal = Calendar.getInstance().apply { timeInMillis = nowMs }
+        if ((dayMap[todayKey]?.completedCount ?: 0) == 0) {
+            checkCal.add(Calendar.DAY_OF_YEAR, -1)
+        }
+        var streak = 0
+        while (true) {
+            val key = formatter.format(checkCal.time)
+            if ((dayMap[key]?.completedCount ?: 0) > 0) {
+                streak++
+                checkCal.add(Calendar.DAY_OF_YEAR, -1)
+            } else {
+                break
+            }
+        }
+
+        return StudyStreakSummary(
+            currentStreakDays = streak,
+            activeThisWeekCount = weekDays.count { it.isActive },
+            weekDays = weekDays
+        )
+    }
+
+    private fun dayOfWeekShortBn(dayOfWeek: Int): String = when (dayOfWeek) {
+        Calendar.SATURDAY -> "শনি"
+        Calendar.SUNDAY -> "রবি"
+        Calendar.MONDAY -> "সোম"
+        Calendar.TUESDAY -> "মঙ্গল"
+        Calendar.WEDNESDAY -> "বুধ"
+        Calendar.THURSDAY -> "বৃহঃ"
+        Calendar.FRIDAY -> "শুক্র"
+        else -> ""
     }
 
     fun toBanglaDigits(number: Int): String {

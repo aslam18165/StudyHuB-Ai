@@ -34,8 +34,9 @@ class MainActivity : ComponentActivity() {
                 factory = StudyHubViewModel.Factory(repository)
             )
             val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+            val colorPreset by viewModel.themeColorPreset.collectAsStateWithLifecycle()
 
-            StudyHubTheme(themeMode = themeMode) {
+            StudyHubTheme(themeMode = themeMode, colorPreset = colorPreset) {
                 StudyHubNavHost(viewModel = viewModel)
             }
         }

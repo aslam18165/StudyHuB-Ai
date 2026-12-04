@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -73,12 +74,15 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.ChapterDraftItem
 import com.example.data.local.ChapterEntity
+import com.example.data.local.ChapterPriority
 import com.example.data.local.SubjectEntity
 import com.example.data.repository.OfflineStudyGuidanceEngine.toBanglaDigits
 import com.example.ui.components.BackNavigationButton
+import com.example.ui.components.ChapterPriorityBadge
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.LabeledProgressBar
 import com.example.ui.components.PaperBadge
+import com.example.ui.components.SectionHeaderRow
 import com.example.ui.components.VerificationBadge
 import com.example.ui.viewmodel.AiTaskState
 import com.example.ui.viewmodel.StudyHubViewModel
@@ -102,20 +106,28 @@ fun SubjectDetailsScreen(
     val chapterSuggestionState = chapterSuggestionScoped.stateFor(subjectId)
 
     var searchQuery by remember { mutableStateOf("") }
+    var priorityFilter by remember { mutableStateOf("ALL") }
     var showAddChapterSheet by remember { mutableStateOf(false) }
     var chapterToDelete by remember { mutableStateOf<ChapterEntity?>(null) }
 
-    val filteredChapters = remember(chapters, searchQuery) {
-        if (searchQuery.isBlank()) chapters
+    val filteredChapters = remember(chapters, searchQuery, priorityFilter) {
+        val byQuery = if (searchQuery.isBlank()) chapters
         else chapters.filter {
             it.titleBn.contains(searchQuery.trim(), ignoreCase = true) ||
                 it.summaryBn.contains(searchQuery.trim(), ignoreCase = true)
         }
+        when (priorityFilter) {
+            ChapterPriority.BOARD_FOCUS -> byQuery.filter { it.priorityLevel == ChapterPriority.BOARD_FOCUS }
+            ChapterPriority.IMPORTANT -> byQuery.filter {
+                it.priorityLevel == ChapterPriority.IMPORTANT || it.priorityLevel == ChapterPriority.BOARD_FOCUS
+            }
+            else -> byQuery
+        }
     }
 
-    val subjectTopics = remember(chapters, allTopics) {
-        val chapterIds = chapters.map { it.id }.toSet()
-        allTopics.filter { it.chapterId in chapterIds }
+    val topicsByChapter = remember(allTopics) { allTopics.groupBy { it.chapterId } }
+    val subjectTopics = remember(chapters, topicsByChapter) {
+        chapters.flatMap { topicsByChapter[it.id].orEmpty() }
     }
     val completedCount = chapters.count { it.isCompleted }
     val completedTopicCount = subjectTopics.count { it.isCompleted }
@@ -247,26 +259,52 @@ fun SubjectDetailsScreen(
                     }
                 }
 
-                // Chapter Search
+                // Chapter Section Header + Search & Priority Filter
                 item {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("chapter_search_input"),
-                        placeholder = { Text("অধ্যায় খুঁজুন...") },
-                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = "অধ্যায় খুঁজুন") },
-                        trailingIcon = {
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { searchQuery = "" }) {
-                                    Icon(Icons.Filled.Close, contentDescription = "মুছুন")
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SectionHeaderRow(
+                            icon = Icons.AutoMirrored.Filled.MenuBook,
+                            title = "অধ্যায় তালিকা",
+                            badgeText = "${toBanglaDigits(filteredChapters.size)}টি"
+                        )
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("chapter_search_input"),
+                            placeholder = { Text("অধ্যায় খুঁজুন...") },
+                            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = "অধ্যায় খুঁজুন") },
+                            trailingIcon = {
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { searchQuery = "" }) {
+                                        Icon(Icons.Filled.Close, contentDescription = "মুছুন")
+                                    }
                                 }
+                            },
+                            singleLine = true,
+                            shape = MaterialTheme.shapes.medium
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                "ALL" to "সবগুলো",
+                                ChapterPriority.BOARD_FOCUS to "বোর্ড ফোকাস",
+                                ChapterPriority.IMPORTANT to "গুরুত্বপূর্ণ"
+                            ).forEach { (key, label) ->
+                                FilterChip(
+                                    selected = priorityFilter == key,
+                                    onClick = { priorityFilter = key },
+                                    label = { Text(label) },
+                                    modifier = Modifier.testTag("subject_priority_filter_$key")
+                                )
                             }
-                        },
-                        singleLine = true,
-                        shape = MaterialTheme.shapes.medium
-                    )
+                        }
+                    }
                 }
 
                 if (filteredChapters.isEmpty()) {
@@ -279,8 +317,9 @@ fun SubjectDetailsScreen(
                     }
                 } else {
                     items(filteredChapters, key = { it.id }) { chapter ->
-                        val topicCount = allTopics.count { it.chapterId == chapter.id }
-                        val doneTopics = allTopics.count { it.chapterId == chapter.id && it.isCompleted }
+                        val chapterTopics = topicsByChapter[chapter.id].orEmpty()
+                        val topicCount = chapterTopics.size
+                        val doneTopics = chapterTopics.count { it.isCompleted }
                         ChapterRowCard(
                             chapter = chapter,
                             topicCount = topicCount,
@@ -389,7 +428,7 @@ private fun ChapterRowCard(
             .testTag("chapter_card_${chapter.id}"),
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(
             modifier = Modifier
@@ -423,9 +462,10 @@ private fun ChapterRowCard(
                     )
                 }
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    ChapterPriorityBadge(priorityLevel = chapter.priorityLevel)
                     VerificationBadge(status = chapter.verificationStatus)
                     if (topicCount > 0) {
                         Text(

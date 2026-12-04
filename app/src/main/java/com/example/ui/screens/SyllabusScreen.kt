@@ -29,7 +29,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Verified
-import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -48,6 +47,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,6 +66,8 @@ import com.example.data.local.VerificationStatus
 import com.example.data.repository.OfflineStudyGuidanceEngine.toBanglaDigits
 import com.example.ui.components.BackNavigationButton
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.InfoIconButton
+import com.example.ui.components.StudyInfoDialog
 import com.example.ui.components.VerificationBadge
 import com.example.ui.viewmodel.AiTaskState
 import com.example.ui.viewmodel.StudyHubViewModel
@@ -89,6 +91,7 @@ fun SyllabusScreen(
     var verificationFilter by remember { mutableStateOf("সবগুলো") }
     var chapterHintInput by remember { mutableStateOf("") }
     var showManualTopicDialog by remember { mutableStateOf(false) }
+    var showInfoDialog by remember { mutableStateOf(false) }
 
     val syllabusDraftState = syllabusDraftScoped.stateFor(selectedSubjectId)
 
@@ -130,10 +133,20 @@ fun SyllabusScreen(
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                ),
                 navigationIcon = { BackNavigationButton(onClick = onBack) },
-                title = { Text("বিস্তারিত সিলেবাস ও যাচাই") }
+                title = { Text("বিস্তারিত সিলেবাস ও যাচাই") },
+                actions = {
+                    InfoIconButton(
+                        onClick = { showInfoDialog = true },
+                        modifier = Modifier.testTag("syllabus_info_button")
+                    )
+                }
             )
         }
     ) { innerPadding ->
@@ -150,33 +163,6 @@ fun SyllabusScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Honest NCTB Verification Banner
-                item {
-                    Card(
-                        shape = MaterialTheme.shapes.medium,
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f)
-                        ),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.3f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.WarningAmber,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary
-                            )
-                            Text(
-                                text = "সিলেবাস স্বচ্ছতা: প্রি-লোডেড আইটেম ও AI খসড়া 'অযাচাইকৃত' হিসেবে চিহ্নিত থাকে। আপনার NCTB পাঠ্যবই বা বোর্ড সার্কুলারের সাথে মিলিয়ে যাচাই ও অনুমোদন করলে তবেই সেটি 'যাচাইকৃত' হিসেবে সংরক্ষিত হয়।",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                    }
-                }
-
                 // Subject Selector
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -439,6 +425,19 @@ fun SyllabusScreen(
             }
         )
     }
+
+    if (showInfoDialog) {
+        val verifiedCount = filteredTopics.count { it.verificationStatus == VerificationStatus.USER_VERIFIED }
+        StudyInfoDialog(
+            title = "সিলেবাস যাচাই ও খসড়া (তথ্য)",
+            items = listOf(
+                "সিলেবাস স্বচ্ছতা ও NCTB" to "প্রি-লোডেড আইটেম ও AI খসড়া 'অযাচাইকৃত' হিসেবে চিহ্নিত থাকে। আপনার NCTB পাঠ্যবই বা বোর্ড সার্কুলারের সাথে মিলিয়ে অনুমোদন করলে তবেই সেটি 'যাচাইকৃত' হিসেবে সংরক্ষিত হয়।",
+                "বর্তমান বিষয়" to "${selectedSubject?.nameBn ?: "—"} • মোট টপিক ${toBanglaDigits(filteredTopics.size)}টি (যাচাইকৃত ${toBanglaDigits(verifiedCount)}টি)।",
+                "AI ও অফলাইন" to "API কী থাকলে AI দিয়ে খসড়া তৈরি ও রিভিউ করে সংরক্ষণ করতে পারবেন, অথবা অফলাইনে 'নিজে যোগ করুন' ব্যবহার করতে পারবেন।"
+            ),
+            onDismiss = { showInfoDialog = false }
+        )
+    }
 }
 
 @Composable
@@ -451,8 +450,8 @@ private fun SyllabusDraftReviewBox(
 ) {
     Surface(
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f))
+        color = MaterialTheme.colorScheme.primaryContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     ) {
         Column(
             modifier = Modifier.padding(12.dp),

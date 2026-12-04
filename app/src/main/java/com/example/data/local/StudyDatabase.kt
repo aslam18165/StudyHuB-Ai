@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -15,9 +16,12 @@ import kotlinx.coroutines.sync.withLock
     entities = [
         SubjectEntity::class,
         ChapterEntity::class,
-        SyllabusTopicEntity::class
+        SyllabusTopicEntity::class,
+        FlashcardEntity::class,
+        PracticeQuestionEntity::class,
+        StudyActivityDayEntity::class
     ],
-    version = 1,
+    version = 3,
     exportSchema = false
 )
 abstract class StudyDatabase : RoomDatabase() {
@@ -27,6 +31,64 @@ abstract class StudyDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: StudyDatabase? = null
         private val seedMutex = Mutex()
+
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE chapters ADD COLUMN priorityLevel TEXT NOT NULL DEFAULT 'NORMAL'")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `flashcards` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `chapterId` INTEGER NOT NULL,
+                        `frontText` TEXT NOT NULL,
+                        `backText` TEXT NOT NULL,
+                        `masteryLevel` INTEGER NOT NULL,
+                        `verificationStatus` TEXT NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        FOREIGN KEY(`chapterId`) REFERENCES `chapters`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_flashcards_chapterId` ON `flashcards` (`chapterId`)")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `practice_questions` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `chapterId` INTEGER NOT NULL,
+                        `questionType` TEXT NOT NULL,
+                        `promptText` TEXT NOT NULL,
+                        `optionA` TEXT NOT NULL,
+                        `optionB` TEXT NOT NULL,
+                        `optionC` TEXT NOT NULL,
+                        `optionD` TEXT NOT NULL,
+                        `correctAnswer` TEXT NOT NULL,
+                        `explanationText` TEXT NOT NULL,
+                        `verificationStatus` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        FOREIGN KEY(`chapterId`) REFERENCES `chapters`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_practice_questions_chapterId` ON `practice_questions` (`chapterId`)")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `study_activity_days` (
+                        `dateKey` TEXT NOT NULL,
+                        `completedCount` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`dateKey`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE practice_questions ADD COLUMN isBookmarked INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE practice_questions ADD COLUMN needsRevision INTEGER NOT NULL DEFAULT 0")
+            }
+        }
 
         fun getInstance(context: Context): StudyDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -40,6 +102,7 @@ abstract class StudyDatabase : RoomDatabase() {
                 StudyDatabase::class.java,
                 "studyhub_hsc_offline.db"
             )
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)
