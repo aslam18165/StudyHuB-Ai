@@ -1,9 +1,0 @@
-<resources>
-    <string name="app_name">StudyHub</string>
-    <string name="app_subtitle">এইচএসসি ব্যবসায় শিক্ষা স্টাডি প্ল্যানার</string>
-    <string name="nav_back">পিছনে যান</string>
-    <string name="nav_home">হোম</string>
-    <string name="nav_syllabus">সিলেবাস</string>
-    <string name="nav_materials">নোট ও বুকমার্ক</string>
-    <string name="nav_api_settings">API কী সেটিংস</string>
-</resources>
