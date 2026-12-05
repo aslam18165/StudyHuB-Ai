@@ -59,6 +59,18 @@ android {
     }
 }
 
+val hasGoogleServicesJson = file("google-services.json").exists()
+val isUnitTestOnlyInvocation = gradle.startParameter.taskNames.isNotEmpty() &&
+    gradle.startParameter.taskNames.all { it.contains("UnitTest", ignoreCase = true) }
+
+if (!hasGoogleServicesJson && isUnitTestOnlyInvocation) {
+    tasks.configureEach {
+        if (name.contains("GoogleServices", ignoreCase = true)) {
+            enabled = false
+        }
+    }
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
@@ -85,5 +97,6 @@ dependencies {
     implementation(libs.androidx.credentials.play.services)
     implementation(libs.googleid)
     implementation(libs.kotlinx.coroutines.android)
+    testImplementation(libs.junit)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }
