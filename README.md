@@ -181,7 +181,7 @@ We aim to combine modern technology, AI assistance, and a comfortable reading ex
 
 **Project Name:** Study Mestudy
 
-**Repository:** [StudyHub](https://github.com/YOUR_GITHUB_USERNAME/StudyHub)
+**Repository:** [StudyHub](https://github.com/aslamdesktop83-cloud/StudyHub)
 
 ---
 
