@@ -39,6 +39,9 @@ import com.example.ui.StudyHubUiState
 import com.example.ui.components.BackNavigationButton
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.SelectableChoiceChip
+import com.example.ui.components.studyCardBorder
+import com.example.ui.components.studyCardColors
+import com.example.ui.components.studyCardGlow
 
 private enum class SearchCategory(val labelBn: String) {
     ALL("সবগুলো"),
@@ -216,9 +219,11 @@ fun GlobalSearchScreen(
                         if (row.openPractice) onOpenPractice(row.chapterId) else onOpenChapter(row.chapterId)
                     },
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth(),
+                    colors = studyCardColors(),
+                    border = studyCardBorder(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .studyCardGlow(16.dp),
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(14.dp)) {
                         Surface(

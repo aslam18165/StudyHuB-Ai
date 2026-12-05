@@ -231,9 +231,11 @@ fun SubjectDetailsScreen(
                 item {
                     Card(
                         shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth(),
+                        colors = studyCardColors(),
+                        border = studyCardBorder(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .studyCardGlow(20.dp),
                     ) {
                         Column(
                             verticalArrangement = Arrangement.spacedBy(12.dp),

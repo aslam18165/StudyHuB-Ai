@@ -551,6 +551,10 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { prefsStore.setGlassmorphismEnabled(enabled) }
     }
 
+    fun setCardTransparency(transparency: Float) {
+        viewModelScope.launch { prefsStore.setCardTransparency(transparency) }
+    }
+
     fun setGlassBlurLevel(level: Float) {
         viewModelScope.launch { prefsStore.setGlassBlurLevel(level) }
     }

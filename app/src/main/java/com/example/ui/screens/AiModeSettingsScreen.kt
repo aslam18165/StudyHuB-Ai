@@ -22,12 +22,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BuildCircle
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,9 +53,15 @@ import com.example.data.local.GuidanceEngine
 import com.example.domain.AiTaskState
 import com.example.ui.StudyHubUiState
 import com.example.ui.StudyHubViewModel
+import com.example.ui.components.AuthErrorBanner
 import com.example.ui.components.BackNavigationButton
 import com.example.ui.components.InfoIconButton
+import com.example.ui.components.SignInTroubleshootingDialog
 import com.example.ui.components.StudyInfoDialog
+import com.example.ui.components.studyCardBorder
+import com.example.ui.components.studyCardColors
+import com.example.ui.components.studyCardGlow
+import com.example.ui.theme.LocalStudyTextMerge
 
 @Composable
 fun AiModeSettingsScreen(
@@ -63,11 +70,13 @@ fun AiModeSettingsScreen(
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
+    val textMerge = LocalStudyTextMerge.current
     var showInfoDialog by remember { mutableStateOf(false) }
+    var showTroubleshootingDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 36.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(textMerge.cardSpacing),
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
@@ -95,12 +104,18 @@ fun AiModeSettingsScreen(
         item {
             Card(
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth(),
+                colors = studyCardColors(),
+                border = studyCardBorder(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .studyCardGlow(18.dp),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(16.dp)) {
-                    Text("Google অ্যাকাউন্ট ও AI অ্যাক্সেস", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(textMerge.cardPadding)) {
+                    Text(
+                        text = "Google অ্যাকাউন্ট ও AI অ্যাক্সেস",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
 
                     val user = uiState.authUser
                     if (user != null) {
@@ -164,30 +179,12 @@ fun AiModeSettingsScreen(
                             text = "অফলাইন ট্র্যাকিং সাইন-ইন ছাড়াই চলে। Firebase AI Logic দিয়ে নোট খসড়া, ফ্ল্যাশকার্ড ও প্রশ্ন তৈরি করতে Google দিয়ে সাইন-ইন করুন।",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = textMerge.bodyTextAlign,
                         )
-                        if (!uiState.authError.isNullOrBlank()) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.errorContainer,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Row(
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                ) {
-                                    Text(
-                                        text = uiState.authError,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    TextButton(onClick = { viewModel.clearAuthError() }) {
-                                        Text("বন্ধ")
-                                    }
-                                }
-                            }
-                        }
+                        AuthErrorBanner(
+                            errorMessage = uiState.authError,
+                            onDismiss = { viewModel.clearAuthError() },
+                        )
                         Button(
                             enabled = !uiState.authActionBusy,
                             onClick = { viewModel.signInWithGoogle(context) },
@@ -204,6 +201,17 @@ fun AiModeSettingsScreen(
                             Text(if (uiState.authActionBusy) "সাইন-ইন হচ্ছে..." else "Google দিয়ে সাইন-ইন করুন")
                         }
                     }
+                    TextButton(
+                        onClick = { showTroubleshootingDialog = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("ai_settings_troubleshooting_button"),
+                    ) {
+                        Icon(Icons.Filled.BuildCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("লগইন সমস্যা সমাধান (Troubleshooting)")
+                    }
                 }
             }
         }
@@ -211,12 +219,18 @@ fun AiModeSettingsScreen(
         item {
             Card(
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth(),
+                colors = studyCardColors(),
+                border = studyCardBorder(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .studyCardGlow(18.dp),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(16.dp)) {
-                    Text("মোড ও মডেল কনফিগারেশন", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(textMerge.cardPadding)) {
+                    Text(
+                        text = "মোড ও মডেল কনফিগারেশন",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
@@ -278,12 +292,18 @@ fun AiModeSettingsScreen(
         item {
             Card(
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth(),
+                colors = studyCardColors(),
+                border = studyCardBorder(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .studyCardGlow(18.dp),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(16.dp)) {
-                    Text("লাইভ AI সংযোগ পরীক্ষা", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(textMerge.cardPadding)) {
+                    Text(
+                        text = "লাইভ AI সংযোগ পরীক্ষা",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
                     when (val ping = uiState.aiPingState) {
                         is AiTaskState.Idle -> {
                             Text(
@@ -341,5 +361,11 @@ fun AiModeSettingsScreen(
             "স্মার্ট ক্যাশ" to "আগে তৈরি করা AI পরামর্শ ও খসড়া ৭ দিন পর্যন্ত ডিভাইসে ক্যাশ থাকে যাতে অপ্রয়োজনীয় নেটওয়ার্ক খরচ না হয়।",
         ),
         onDismiss = { showInfoDialog = false },
+    )
+
+    SignInTroubleshootingDialog(
+        open = showTroubleshootingDialog,
+        onDismiss = { showTroubleshootingDialog = false },
+        lastErrorMessage = uiState.authError,
     )
 }

@@ -81,6 +81,7 @@ import com.example.ui.components.StudyInfoDialog
 import com.example.ui.components.VerificationBadge
 import com.example.ui.components.studyCardBorder
 import com.example.ui.components.studyCardColors
+import com.example.ui.components.studyCardContainerColor
 import com.example.ui.components.studyCardGlow
 import com.example.ui.theme.LocalStudyTextMerge
 
@@ -280,9 +281,14 @@ fun ChapterDetailsScreen(
                 Card(
                     onClick = { onOpenPractice(chapterId) },
                     shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                    colors = studyCardColors(
+                        baseColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ),
+                    border = studyCardBorder(),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .studyCardGlow(18.dp)
                         .testTag("open_chapter_practice_button"),
                 ) {
                     Row(
@@ -657,11 +663,12 @@ private fun TopicRowCard(
     val textMerge = LocalStudyTextMerge.current
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
+        color = studyCardContainerColor(MaterialTheme.colorScheme.surface),
         contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = studyCardBorder(),
         modifier = Modifier
             .fillMaxWidth()
+            .studyCardGlow(16.dp)
             .testTag("topic_card_${topic.id}"),
     ) {
         Row(

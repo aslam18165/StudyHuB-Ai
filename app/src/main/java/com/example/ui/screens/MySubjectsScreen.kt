@@ -52,6 +52,9 @@ import com.example.ui.components.InfoIconButton
 import com.example.ui.components.PaperBadge
 import com.example.ui.components.SelectableChoiceChip
 import com.example.ui.components.StudyInfoDialog
+import com.example.ui.components.studyCardBorder
+import com.example.ui.components.studyCardColors
+import com.example.ui.components.studyCardGlow
 
 private val MY_SUBJECT_FILTERS = listOf("সবগুলো", "১ম পত্র", "২য় পত্র", "ব্যবসায় শিক্ষা", "আবশ্যিক")
 
@@ -161,9 +164,11 @@ fun MySubjectsScreen(
                     Card(
                         onClick = { onOpenSubject(sub.id) },
                         shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth(),
+                        colors = studyCardColors(),
+                        border = studyCardBorder(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .studyCardGlow(16.dp),
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,

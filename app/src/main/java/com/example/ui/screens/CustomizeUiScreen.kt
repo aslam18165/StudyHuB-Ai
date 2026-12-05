@@ -32,17 +32,16 @@ import androidx.compose.material.icons.filled.BlurOn
 import androidx.compose.material.icons.filled.Flare
 import androidx.compose.material.icons.filled.FormatAlignJustify
 import androidx.compose.material.icons.filled.Gradient
+import androidx.compose.material.icons.filled.Opacity
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -66,6 +65,7 @@ import com.example.domain.UiLightingPreset
 import com.example.ui.StudyHubUiState
 import com.example.ui.StudyHubViewModel
 import com.example.ui.components.BackNavigationButton
+import com.example.ui.components.IosStyleSeekBar
 import com.example.ui.components.StudyAmbientEffectShell
 import com.example.ui.components.lightingPaletteSwatches
 import com.example.ui.components.studyCardBorder
@@ -73,6 +73,7 @@ import com.example.ui.components.studyCardColors
 import com.example.ui.components.studyCardContainerColor
 import com.example.ui.components.studyCardGlow
 import com.example.ui.theme.LocalStudyTextMerge
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val SELECTABLE_PRESETS = listOf(
@@ -81,6 +82,14 @@ private val SELECTABLE_PRESETS = listOf(
     UiLightingPreset.AURORA_GLOW,
     UiLightingPreset.NEON_CYBER,
     UiLightingPreset.SUNSET_AMBER,
+)
+
+private val TRANSPARENCY_PRESET_STOPS = listOf(
+    0.0f to "০% সলিড",
+    0.25f to "২৫%",
+    0.50f to "৫০%",
+    0.75f to "৭৫%",
+    0.90f to "৯০%",
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -143,6 +152,13 @@ fun CustomizeUiScreen(
 
         item {
             LiveUiPreviewStage(effects = effects)
+        }
+
+        item {
+            CardTransparencyControlCard(
+                effects = effects,
+                onTransparencyChange = { viewModel.setCardTransparency(it) },
+            )
         }
 
         item {
@@ -390,11 +406,11 @@ fun CustomizeUiScreen(
 
                     EffectSliderRow(
                         icon = Icons.Filled.BlurOn,
-                        title = "ফ্রস্টেড ব্লার ও স্বচ্ছতা (Blur)",
+                        title = "ফ্রস্টেড ব্লার (Backdrop Blur)",
                         valueLabel = "${GuidanceEngine.toBanglaDigits((effects.glassBlurLevel * 100f).roundToInt())}%",
                         value = effects.glassBlurLevel,
                         valueRange = 0f..1f,
-                        enabled = effects.glassmorphismEnabled || effects.gradientLightingEnabled,
+                        enabled = effects.glassmorphismEnabled || effects.gradientLightingEnabled || effects.cardTransparency > 0.01f,
                         onValueChange = { viewModel.setGlassBlurLevel(it) },
                         testTag = "slider_glass_blur",
                     )
@@ -426,7 +442,8 @@ fun CustomizeUiScreen(
 
                     AnimatedVisibility(
                         visible = !effects.edgeGlowEnabled && !effects.gradientLightingEnabled &&
-                            !effects.glassmorphismEnabled && !effects.touchSpotlightEnabled,
+                            !effects.glassmorphismEnabled && !effects.touchSpotlightEnabled &&
+                            effects.cardTransparency <= 0.01f,
                     ) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
@@ -546,17 +563,160 @@ private fun LiveUiPreviewStage(effects: UiEffectSettings) {
                             strokeCap = StrokeCap.Round,
                         )
                         val textMerge = LocalStudyTextMerge.current
+                        val transparencyPercent = (effects.cardTransparency * 100f).roundToInt()
                         Text(
-                            text = if (textMerge.enabled) {
-                                "টেক্সট মার্জ সক্রিয়: সমান ফন্ট ও জাস্টিফাইড মার্জিনে স্পষ্ট বাংলা পাঠযোগ্যতা"
-                            } else {
-                                "ফ্রস্টেড গ্লাস ও এজ গ্লো কার্ডের ভেতরে বাংলা লেখার স্পষ্টতা প্রিভিউ"
+                            text = when {
+                                textMerge.enabled -> "টেক্সট মার্জ সক্রিয়: সমান ফন্ট ও জাস্টিফাইড মার্জিনে স্পষ্ট বাংলা পাঠযোগ্যতা"
+                                transparencyPercent > 0 -> "সব কার্ডে ${GuidanceEngine.toBanglaDigits(transparencyPercent)}% ব্যাকগ্রাউন্ড ট্রান্সপারেন্সি প্রিভিউ"
+                                else -> "১০০% সলিড কার্ড ব্যাকগ্রাউন্ড ও এজ গ্লো প্রিভিউ"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = textMerge.bodyTextAlign,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CardTransparencyControlCard(
+    effects: UiEffectSettings,
+    onTransparencyChange: (Float) -> Unit,
+) {
+    val transparencyPct = (effects.cardTransparency.coerceIn(0f, 1f) * 100f).roundToInt()
+    val opacityPct = 100 - transparencyPct
+
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = studyCardColors(effects = effects),
+        border = studyCardBorder(effects),
+        modifier = Modifier
+            .fillMaxWidth()
+            .studyCardGlow(18.dp)
+            .testTag("card_transparency_controller_card"),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Opacity,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "সব কার্ডের ব্যাকগ্রাউন্ড ট্রান্সপারেন্সি",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "সকল স্ক্রিনের কার্ড স্বচ্ছতা নিয়ন্ত্রণ করুন (${GuidanceEngine.toBanglaDigits(opacityPct)}% দৃশ্যমান)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    Text(
+                        text = "${GuidanceEngine.toBanglaDigits(transparencyPct)}%",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                IosStyleSeekBar(
+                    value = effects.cardTransparency,
+                    onValueChange = onTransparencyChange,
+                    valueRange = 0f..1f,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("ios_seekbar_card_transparency"),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "০% (সলিড)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "৫০% (ব্যালেন্সড)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "১০০% (সম্পূর্ণ স্বচ্ছ)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TRANSPARENCY_PRESET_STOPS.forEach { (presetValue, label) ->
+                    val isSelected = abs(effects.cardTransparency - presetValue) < 0.03f
+                    Surface(
+                        shape = CircleShape,
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                        },
+                        contentColor = if (isSelected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                        ),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(CircleShape)
+                            .clickable { onTransparencyChange(presetValue) }
+                            .testTag("transparency_chip_${(presetValue * 100f).roundToInt()}"),
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            ),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                         )
                     }
                 }
@@ -650,7 +810,7 @@ private fun EffectSliderRow(
                 )
             }
         }
-        Slider(
+        IosStyleSeekBar(
             value = value.coerceIn(valueRange.start, valueRange.endInclusive),
             onValueChange = onValueChange,
             valueRange = valueRange,

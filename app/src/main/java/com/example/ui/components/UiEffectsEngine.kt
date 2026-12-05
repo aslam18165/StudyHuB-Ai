@@ -355,14 +355,9 @@ fun studyCardContainerColor(
     baseColor: Color = MaterialTheme.colorScheme.surface,
     effects: UiEffectSettings = LocalStudyUiEffects.current,
 ): Color {
-    if (!effects.glassmorphismEnabled) return baseColor
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val blurRatio = effects.glassBlurLevel.coerceIn(0f, 1f)
-    val alpha = if (isDark) {
-        (0.88f - 0.18f * blurRatio).coerceIn(0.70f, 0.90f)
-    } else {
-        (0.92f - 0.14f * blurRatio).coerceIn(0.78f, 0.94f)
-    }
+    val transparency = effects.cardTransparency.coerceIn(0f, 1f)
+    if (transparency <= 0.005f) return baseColor
+    val alpha = (1f - transparency).coerceIn(0f, 1f)
     return baseColor.copy(alpha = alpha)
 }
 
@@ -382,6 +377,7 @@ fun studyCardBorder(
     fallbackColor: Color = MaterialTheme.colorScheme.outlineVariant,
 ): BorderStroke {
     val paletteColors = resolveLightingColors(effects.palette)
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     return when {
         effects.edgeGlowEnabled -> BorderStroke(
             width = (1.dp + 0.75.dp * effects.glowIntensity),
@@ -393,13 +389,12 @@ fun studyCardBorder(
                 ),
             ),
         )
-        effects.glassmorphismEnabled -> {
-            val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+        effects.glassmorphismEnabled || effects.cardTransparency > 0.02f -> {
             BorderStroke(
                 width = 1.dp,
                 brush = Brush.linearGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = if (isDark) 0.26f else 0.75f),
+                        Color.White.copy(alpha = if (isDark) 0.28f else 0.78f),
                         fallbackColor.copy(alpha = 0.55f),
                     ),
                 ),

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.BuildCircle
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.ContentCopy
@@ -81,6 +82,7 @@ import com.example.ui.components.AuthErrorBanner
 import com.example.ui.components.ConfirmDestructiveDialog
 import com.example.ui.components.InfoIconButton
 import com.example.ui.components.SelectableChoiceChip
+import com.example.ui.components.SignInTroubleshootingDialog
 import com.example.ui.components.StudyGoalDialog
 import com.example.ui.components.StudyInfoDialog
 import com.example.ui.components.studyCardBorder
@@ -105,6 +107,7 @@ fun SettingsScreen(
     var showGoalDialog by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
     var showInfoDialog by remember { mutableStateOf(false) }
+    var showTroubleshootingDialog by remember { mutableStateOf(false) }
 
     val exportJsonLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json"),
@@ -220,6 +223,9 @@ fun SettingsScreen(
         item {
             val effects = uiState.preferences.uiEffects
             val activeFeatures = buildList {
+                if (effects.cardTransparency > 0.01f) {
+                    add("কার্ড স্বচ্ছতা ${(effects.cardTransparency * 100f).toInt()}%")
+                }
                 if (effects.edgeGlowEnabled) add("এজ গ্লো")
                 if (effects.gradientLightingEnabled) add("গ্র্যাডিয়েন্ট")
                 if (effects.glassmorphismEnabled) add("গ্লাস ব্লার")
@@ -564,6 +570,17 @@ fun SettingsScreen(
                             Text(if (uiState.authActionBusy) "সাইন-ইন হচ্ছে..." else "Google দিয়ে সাইন-ইন করুন")
                         }
                     }
+                    TextButton(
+                        onClick = { showTroubleshootingDialog = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("settings_signin_troubleshooting_button"),
+                    ) {
+                        Icon(Icons.Filled.BuildCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("লগইন সমস্যা সমাধান (SHA-1 ও Play Services)")
+                    }
                 }
             }
         }
@@ -705,6 +722,12 @@ fun SettingsScreen(
             "ডাইনামিক ও কাস্টম থিম" to "Android 12+ এ সিস্টেম ডাইনামিক কালার অথবা ৬টি প্রিসেট রঙের যেকোনোটি বেছে নিন।",
         ),
         onDismiss = { showInfoDialog = false },
+    )
+
+    SignInTroubleshootingDialog(
+        open = showTroubleshootingDialog,
+        onDismiss = { showTroubleshootingDialog = false },
+        lastErrorMessage = uiState.authError,
     )
 }
 

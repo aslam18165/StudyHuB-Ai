@@ -71,6 +71,9 @@ import com.example.ui.components.InfoIconButton
 import com.example.ui.components.SelectableChoiceChip
 import com.example.ui.components.StudyInfoDialog
 import com.example.ui.components.VerificationBadge
+import com.example.ui.components.studyCardBorder
+import com.example.ui.components.studyCardColors
+import com.example.ui.components.studyCardGlow
 
 private enum class SyllabusVerifyFilter(val labelBn: String) {
     ALL("সবগুলো"),
@@ -212,9 +215,11 @@ fun SyllabusScreen(
             item {
                 Card(
                     shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth(),
+                    colors = studyCardColors(),
+                    border = studyCardBorder(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .studyCardGlow(18.dp),
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(14.dp)) {
                         Text(

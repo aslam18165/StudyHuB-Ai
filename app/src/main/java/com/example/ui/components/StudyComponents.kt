@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.BuildCircle
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
@@ -59,6 +60,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -108,6 +113,8 @@ fun AuthErrorBanner(
     modifier: Modifier = Modifier,
 ) {
     if (errorMessage.isNullOrBlank()) return
+    var showTroubleshooting by remember { mutableStateOf(false) }
+
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.errorContainer,
@@ -117,29 +124,55 @@ fun AuthErrorBanner(
             .fillMaxWidth()
             .testTag("auth_error_banner"),
     ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-        ) {
-            Text(
-                text = errorMessage,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(
-                onClick = onDismiss,
-                modifier = Modifier.minimumInteractiveComponentSize(),
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = errorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.minimumInteractiveComponentSize(),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = "ত্রুটি বার্তা বন্ধ করুন",
+                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                }
+            }
+            TextButton(
+                onClick = { showTroubleshooting = true },
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("auth_error_troubleshooting_button"),
             ) {
                 Icon(
-                    imageVector = Icons.Filled.Close,
-                    contentDescription = "ত্রুটি বার্তা বন্ধ করুন",
+                    imageVector = Icons.Filled.BuildCircle,
+                    contentDescription = null,
                     tint = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "সমস্যা সমাধান ও SHA-1 গাইড দেখুন",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onErrorContainer,
                 )
             }
         }
     }
+
+    SignInTroubleshootingDialog(
+        open = showTroubleshooting,
+        onDismiss = { showTroubleshooting = false },
+        lastErrorMessage = errorMessage,
+    )
 }
 
 @Composable
@@ -401,9 +434,12 @@ fun EmptyStateCard(
 ) {
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        modifier = modifier.fillMaxWidth(),
+        color = studyCardContainerColor(MaterialTheme.colorScheme.surfaceVariant),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = studyCardBorder(fallbackColor = MaterialTheme.colorScheme.outline),
+        modifier = modifier
+            .fillMaxWidth()
+            .studyCardGlow(16.dp),
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,

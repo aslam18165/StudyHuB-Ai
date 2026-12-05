@@ -54,6 +54,7 @@ class StudyPreferencesStore(context: Context) {
         val UI_EDGE_GLOW = booleanPreferencesKey("ui_edge_glow")
         val UI_GRADIENT_LIGHTING = booleanPreferencesKey("ui_gradient_lighting")
         val UI_GLASSMORPHISM = booleanPreferencesKey("ui_glassmorphism")
+        val UI_CARD_TRANSPARENCY = floatPreferencesKey("ui_card_transparency")
         val UI_GLASS_BLUR = floatPreferencesKey("ui_glass_blur")
         val UI_GLOW_INTENSITY = floatPreferencesKey("ui_glow_intensity")
         val UI_ANIMATION_SPEED = floatPreferencesKey("ui_animation_speed")
@@ -98,6 +99,7 @@ class StudyPreferencesStore(context: Context) {
             edgeGlowEnabled = prefs[Keys.UI_EDGE_GLOW] ?: defaults.edgeGlowEnabled,
             gradientLightingEnabled = prefs[Keys.UI_GRADIENT_LIGHTING] ?: defaults.gradientLightingEnabled,
             glassmorphismEnabled = prefs[Keys.UI_GLASSMORPHISM] ?: defaults.glassmorphismEnabled,
+            cardTransparency = (prefs[Keys.UI_CARD_TRANSPARENCY] ?: defaults.cardTransparency).coerceIn(0f, 1f),
             glassBlurLevel = (prefs[Keys.UI_GLASS_BLUR] ?: defaults.glassBlurLevel).coerceIn(0f, 1f),
             glowIntensity = (prefs[Keys.UI_GLOW_INTENSITY] ?: defaults.glowIntensity).coerceIn(0.15f, 1f),
             animationSpeed = (prefs[Keys.UI_ANIMATION_SPEED] ?: defaults.animationSpeed).coerceIn(0.25f, 2.5f),
@@ -186,6 +188,7 @@ class StudyPreferencesStore(context: Context) {
             prefs[Keys.UI_EDGE_GLOW] = cfg.edgeGlowEnabled
             prefs[Keys.UI_GRADIENT_LIGHTING] = cfg.gradientLightingEnabled
             prefs[Keys.UI_GLASSMORPHISM] = cfg.glassmorphismEnabled
+            prefs[Keys.UI_CARD_TRANSPARENCY] = cfg.cardTransparency
             prefs[Keys.UI_GLASS_BLUR] = cfg.glassBlurLevel
             prefs[Keys.UI_GLOW_INTENSITY] = cfg.glowIntensity
             prefs[Keys.UI_ANIMATION_SPEED] = cfg.animationSpeed
@@ -218,6 +221,20 @@ class StudyPreferencesStore(context: Context) {
         dataStore.edit { prefs ->
             prefs[Keys.UI_PRESET] = UiLightingPreset.CUSTOM.name
             prefs[Keys.UI_GLASSMORPHISM] = enabled
+            if (enabled && (prefs[Keys.UI_CARD_TRANSPARENCY] ?: 0f) < 0.05f) {
+                prefs[Keys.UI_CARD_TRANSPARENCY] = 0.20f
+            } else if (!enabled) {
+                prefs[Keys.UI_CARD_TRANSPARENCY] = 0.0f
+            }
+        }
+    }
+
+    suspend fun setCardTransparency(transparency: Float) {
+        val clamped = transparency.coerceIn(0f, 1f)
+        dataStore.edit { prefs ->
+            prefs[Keys.UI_PRESET] = UiLightingPreset.CUSTOM.name
+            prefs[Keys.UI_CARD_TRANSPARENCY] = clamped
+            prefs[Keys.UI_GLASSMORPHISM] = clamped > 0.01f
         }
     }
 

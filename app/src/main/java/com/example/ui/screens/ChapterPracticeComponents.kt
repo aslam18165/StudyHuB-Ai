@@ -53,6 +53,9 @@ import com.example.data.local.PracticeQuestionEntity
 import com.example.domain.QuestionType
 import com.example.ui.components.SelectableChoiceChip
 import com.example.ui.components.VerificationBadge
+import com.example.ui.components.studyCardBorder
+import com.example.ui.components.studyCardColors
+import com.example.ui.components.studyCardGlow
 import com.example.ui.theme.LocalStudySemanticColors
 
 @Composable
@@ -72,10 +75,11 @@ fun FlippableFlashcardCard(
 
     Card(
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        colors = studyCardColors(),
+        border = studyCardBorder(),
         modifier = modifier
             .fillMaxWidth()
+            .studyCardGlow(18.dp)
             .testTag("flashcard_card_${card.id}"),
     ) {
         Column(
@@ -202,10 +206,11 @@ fun PracticeMcqCard(
 
     Card(
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        colors = studyCardColors(),
+        border = studyCardBorder(),
         modifier = modifier
             .fillMaxWidth()
+            .studyCardGlow(18.dp)
             .testTag("mcq_card_${question.id}"),
     ) {
         Column(
@@ -362,10 +367,11 @@ fun PracticeCqCard(
 
     Card(
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        colors = studyCardColors(),
+        border = studyCardBorder(),
         modifier = modifier
             .fillMaxWidth()
+            .studyCardGlow(18.dp)
             .testTag("cq_card_${question.id}"),
     ) {
         Column(
