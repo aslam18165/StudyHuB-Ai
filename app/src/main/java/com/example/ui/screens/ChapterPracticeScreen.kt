@@ -1,0 +1,536 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Quiz
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.data.local.GuidanceEngine
+import com.example.domain.AiTaskState
+import com.example.domain.QuestionType
+import com.example.ui.StudyHubUiState
+import com.example.ui.StudyHubViewModel
+import com.example.ui.components.BackNavigationButton
+import com.example.ui.components.ConfirmDestructiveDialog
+import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.InfoIconButton
+import com.example.ui.components.SelectableChoiceChip
+import com.example.ui.components.StudyInfoDialog
+
+private enum class PracticeQuestionFilter(val labelBn: String) {
+    ALL("সবগুলো"),
+    MCQ("MCQ"),
+    CQ("CQ / সৃজনশীল"),
+}
+
+@Composable
+fun ChapterPracticeScreen(
+    chapterId: Long,
+    uiState: StudyHubUiState,
+    viewModel: StudyHubViewModel,
+    onBack: () -> Unit,
+    onOpenRevisionQuiz: (Long, Long) -> Unit,
+    onOpenAiSettings: () -> Unit,
+) {
+    val context = LocalContext.current
+    val details = remember(uiState.chapters, uiState.subjects, uiState.topics, chapterId) {
+        viewModel.getChapterDetails(chapterId)
+    }
+    val flashcards = remember(uiState.flashcards, chapterId) {
+        uiState.flashcards.filter { it.chapterId == chapterId }
+    }
+    val questions = remember(uiState.practiceQuestions, chapterId) {
+        uiState.practiceQuestions.filter { it.chapterId == chapterId }
+    }
+
+    var activeMode by remember { mutableIntStateOf(0) } // 0 = Flashcards, 1 = Questions
+    var questionFilter by remember { mutableStateOf(PracticeQuestionFilter.ALL) }
+    val mcqAnswers = remember { mutableStateMapOf<Long, String>() }
+
+    var showAddFlashcard by remember { mutableStateOf(false) }
+    var showAddQuestion by remember { mutableStateOf(false) }
+    var flashcardToDeleteId by remember { mutableStateOf<Long?>(null) }
+    var questionToDeleteId by remember { mutableStateOf<Long?>(null) }
+    var showInfoDialog by remember { mutableStateOf(false) }
+
+    val filteredQuestions = remember(questions, questionFilter) {
+        when (questionFilter) {
+            PracticeQuestionFilter.ALL -> questions
+            PracticeQuestionFilter.MCQ -> questions.filter { it.questionType == QuestionType.MCQ }
+            PracticeQuestionFilter.CQ -> questions.filter { it.questionType == QuestionType.CQ }
+        }
+    }
+
+    val flashcardDraftState = remember(uiState.flashcardDraftState, chapterId) {
+        if (uiState.flashcardDraftState.targetId == chapterId) uiState.flashcardDraftState.state else AiTaskState.Idle
+    }
+    val practiceDraftState = remember(uiState.practiceDraftState, chapterId) {
+        if (uiState.practiceDraftState.targetId == chapterId) uiState.practiceDraftState.state else AiTaskState.Idle
+    }
+
+    LazyColumn(
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 36.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .testTag("chapter_practice_screen"),
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    BackNavigationButton(onClick = onBack)
+                    Column(modifier = Modifier.padding(start = 4.dp)) {
+                        Text(
+                            text = "অধ্যায় অনুশীলন ও কুইজ",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                        if (details != null) {
+                            Text(
+                                text = "অধ্যায় ${GuidanceEngine.toBanglaDigits(details.chapter.chapterNumber)}: ${details.chapter.titleBn}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                InfoIconButton(onClick = { showInfoDialog = true })
+            }
+        }
+
+        if (details == null) {
+            item {
+                EmptyStateCard(
+                    icon = Icons.Filled.MenuBook,
+                    title = "অধ্যায়টি পাওয়া যায়নি",
+                    subtitle = "দয়া করে পূর্ববর্তী স্ক্রিনে ফিরে যান।",
+                )
+            }
+        } else {
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    SelectableChoiceChip(
+                        label = "ফ্ল্যাশকার্ড (${GuidanceEngine.toBanglaDigits(flashcards.size)})",
+                        selected = activeMode == 0,
+                        onClick = { activeMode = 0 },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("practice_tab_flashcards"),
+                    )
+                    SelectableChoiceChip(
+                        label = "MCQ ও সৃজনশীল (${GuidanceEngine.toBanglaDigits(questions.size)})",
+                        selected = activeMode == 1,
+                        onClick = { activeMode = 1 },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("practice_tab_questions"),
+                    )
+                }
+            }
+
+            if (activeMode == 0) {
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = { showAddFlashcard = true },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("add_flashcard_button"),
+                        ) {
+                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("নতুন কার্ড")
+                        }
+                        Button(
+                            onClick = {
+                                if (uiState.aiModeStatus.isAiActive) {
+                                    viewModel.requestFlashcardDrafts(details, false)
+                                } else if (!uiState.aiModeStatus.preferOfflineMode && !uiState.aiModeStatus.isSignedIn) {
+                                    viewModel.signInWithGoogle(context)
+                                } else {
+                                    onOpenAiSettings()
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("generate_ai_flashcards_button"),
+                        ) {
+                            Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (uiState.aiModeStatus.isAiActive) "AI ফ্ল্যাশকার্ড" else "AI সক্রিয় করুন")
+                        }
+                    }
+                }
+
+                when (flashcardDraftState) {
+                    is AiTaskState.Loading -> {
+                        item {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                Text("AI ফ্ল্যাশকার্ড তৈরি হচ্ছে...", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                    is AiTaskState.Error -> {
+                        item {
+                            Text(flashcardDraftState.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    is AiTaskState.Success -> {
+                        item {
+                            Card(
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(14.dp)) {
+                                    Text(
+                                        text = "AI ফ্ল্যাশকার্ড খসড়া — সংরক্ষণ করতে টিক দিন:",
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
+                                    flashcardDraftState.data.forEach { d ->
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .clickable { viewModel.toggleFlashcardDraftSelection(chapterId, d.id) },
+                                        ) {
+                                            Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(10.dp)) {
+                                                Checkbox(
+                                                    checked = d.isSelected,
+                                                    onCheckedChange = { viewModel.toggleFlashcardDraftSelection(chapterId, d.id) },
+                                                )
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(d.frontText, style = MaterialTheme.typography.labelLarge)
+                                                    Text(d.backText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                        OutlinedButton(onClick = { viewModel.clearFlashcardDrafts() }, modifier = Modifier.weight(1f)) {
+                                            Text("বাতিল")
+                                        }
+                                        Button(
+                                            enabled = flashcardDraftState.data.any { it.isSelected },
+                                            onClick = { viewModel.approveFlashcardDrafts(chapterId) },
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("সংরক্ষণ করুন")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    is AiTaskState.Idle -> Unit
+                }
+
+                if (flashcards.isEmpty()) {
+                    item {
+                        EmptyStateCard(
+                            icon = Icons.Filled.Layers,
+                            title = "কোনো ফ্ল্যাশকার্ড নেই",
+                            subtitle = "'নতুন কার্ড' অথবা 'AI ফ্ল্যাশকার্ড' বাটনে ট্যাপ করে অনুশীলন শুরু করুন।",
+                        )
+                    }
+                } else {
+                    items(flashcards, key = { it.id }) { card ->
+                        FlippableFlashcardCard(
+                            card = card,
+                            onMastery = { level -> viewModel.updateFlashcardMastery(card.id, level) },
+                            onDelete = { flashcardToDeleteId = card.id },
+                        )
+                    }
+                }
+            } else {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            PracticeQuestionFilter.entries.forEach { filter ->
+                                SelectableChoiceChip(
+                                    label = filter.labelBn,
+                                    selected = questionFilter == filter,
+                                    onClick = { questionFilter = filter },
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = { showAddQuestion = true },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("প্রশ্ন যোগ")
+                            }
+                            Button(
+                                onClick = { onOpenRevisionQuiz(details.subject.id, chapterId) },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Filled.Quiz, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("কুইজ শুরু")
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = {
+                                    if (uiState.aiModeStatus.isAiActive) {
+                                        viewModel.requestPracticeDrafts(details, QuestionType.MCQ, false)
+                                    } else {
+                                        onOpenAiSettings()
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("AI MCQ খসড়া")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    if (uiState.aiModeStatus.isAiActive) {
+                                        viewModel.requestPracticeDrafts(details, QuestionType.CQ, false)
+                                    } else {
+                                        onOpenAiSettings()
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("AI CQ খসড়া")
+                            }
+                        }
+                    }
+                }
+
+                when (practiceDraftState) {
+                    is AiTaskState.Loading -> {
+                        item {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                Text("AI প্রশ্ন খসড়া তৈরি হচ্ছে...", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                    is AiTaskState.Error -> {
+                        item {
+                            Text(practiceDraftState.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    is AiTaskState.Success -> {
+                        item {
+                            Card(
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(14.dp)) {
+                                    Text(
+                                        text = "AI প্রশ্ন খসড়া — সেভ করতে টিক দিন:",
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
+                                    practiceDraftState.data.forEach { d ->
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .clickable { viewModel.togglePracticeDraftSelection(chapterId, d.id) },
+                                        ) {
+                                            Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(10.dp)) {
+                                                Checkbox(
+                                                    checked = d.isSelected,
+                                                    onCheckedChange = { viewModel.togglePracticeDraftSelection(chapterId, d.id) },
+                                                )
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(d.promptText, style = MaterialTheme.typography.labelLarge)
+                                                    if (d.questionType == QuestionType.MCQ) {
+                                                        Text(
+                                                            text = "সঠিক: ${d.correctAnswer} | ${d.explanationText}",
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        )
+                                                    } else if (d.correctAnswer.isNotBlank()) {
+                                                        Text(
+                                                            text = d.correctAnswer,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                        OutlinedButton(onClick = { viewModel.clearPracticeDrafts() }, modifier = Modifier.weight(1f)) {
+                                            Text("বাতিল")
+                                        }
+                                        Button(
+                                            enabled = practiceDraftState.data.any { it.isSelected },
+                                            onClick = { viewModel.approvePracticeDrafts(chapterId) },
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Text("অনুমোদন ও সেভ")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    is AiTaskState.Idle -> Unit
+                }
+
+                if (filteredQuestions.isEmpty()) {
+                    item {
+                        EmptyStateCard(
+                            icon = Icons.Filled.Quiz,
+                            title = "কোনো প্রশ্ন যোগ করা নেই",
+                            subtitle = "'প্রশ্ন যোগ' বাটনে চাপ দিয়ে নিজে প্রশ্ন যুক্ত করুন অথবা AI খসড়া তৈরি করুন।",
+                        )
+                    }
+                } else {
+                    items(filteredQuestions, key = { it.id }) { q ->
+                        if (q.questionType == QuestionType.MCQ) {
+                            PracticeMcqCard(
+                                question = q,
+                                selectedOption = mcqAnswers[q.id],
+                                onSelectOption = { letter ->
+                                    if (mcqAnswers[q.id] == null) {
+                                        mcqAnswers[q.id] = letter
+                                        val isCorrect = letter.equals(q.correctAnswer.trim(), ignoreCase = true)
+                                        viewModel.markPracticeQuestionNeedsRevision(q.id, !isCorrect, recordActivity = true)
+                                    }
+                                },
+                                onToggleBookmark = { viewModel.togglePracticeQuestionBookmark(q.id, !q.isBookmarked) },
+                                onToggleRevision = { viewModel.markPracticeQuestionNeedsRevision(q.id, !q.needsRevision) },
+                                onDelete = { questionToDeleteId = q.id },
+                            )
+                        } else {
+                            PracticeCqCard(
+                                question = q,
+                                onToggleBookmark = { viewModel.togglePracticeQuestionBookmark(q.id, !q.isBookmarked) },
+                                onToggleRevision = { viewModel.markPracticeQuestionNeedsRevision(q.id, !q.needsRevision) },
+                                onDelete = { questionToDeleteId = q.id },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    AddFlashcardDialog(
+        open = showAddFlashcard,
+        onDismiss = { showAddFlashcard = false },
+        onConfirm = { front, back ->
+            viewModel.addFlashcard(chapterId, front, back)
+            showAddFlashcard = false
+        },
+    )
+
+    AddPracticeQuestionDialog(
+        open = showAddQuestion,
+        onDismiss = { showAddQuestion = false },
+        onConfirm = { type, prompt, a, b, c, d, correct, exp ->
+            viewModel.addPracticeQuestion(chapterId, type, prompt, a, b, c, d, correct, exp)
+            showAddQuestion = false
+        },
+    )
+
+    ConfirmDestructiveDialog(
+        open = flashcardToDeleteId != null,
+        title = "ফ্ল্যাশকার্ড মুছে ফেলবেন?",
+        message = "এই ফ্ল্যাশকার্ডটি স্থায়ীভাবে মুছে যাবে।",
+        confirmLabel = "মুছে ফেলুন",
+        onDismiss = { flashcardToDeleteId = null },
+        onConfirm = {
+            flashcardToDeleteId?.let { viewModel.deleteFlashcard(it) }
+            flashcardToDeleteId = null
+        },
+    )
+
+    ConfirmDestructiveDialog(
+        open = questionToDeleteId != null,
+        title = "প্রশ্ন মুছে ফেলবেন?",
+        message = "এই অনুশীলন প্রশ্নটি স্থায়ীভাবে মুছে যাবে।",
+        confirmLabel = "মুছে ফেলুন",
+        onDismiss = { questionToDeleteId = null },
+        onConfirm = {
+            questionToDeleteId?.let { viewModel.deletePracticeQuestion(it) }
+            questionToDeleteId = null
+        },
+    )
+
+    StudyInfoDialog(
+        open = showInfoDialog,
+        title = "অধ্যায় অনুশীলন গাইড",
+        items = listOf(
+            "ফ্ল্যাশকার্ড" to "কার্ডে ট্যাপ করে উত্তর দেখুন এবং 'মনে আছে' বা 'পুনরায় দেখব' দিয়ে আয়ত্তের অবস্থা সেট করুন।",
+            "MCQ ও সৃজনশীল" to "ভুল উত্তর দিলে প্রশ্নটি স্বয়ংক্রিয়ভাবে 'রিভিশন' তালিকায় যুক্ত হয়ে যাবে।",
+        ),
+        onDismiss = { showInfoDialog = false },
+    )
+}

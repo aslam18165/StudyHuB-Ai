@@ -1,6 +1,6 @@
 {
   "name": "StudyHub",
-  "description": "Offline-first HSC Business Studies study tracker in Bengali with local SQLite progress, daily study guidance, syllabus review, notes, and encrypted API key management.",
+  "description": "Offline-first HSC Business Studies study tracker in Bengali for Android (Kotlin & Jetpack Compose) with Room storage, daily study guidance, syllabus verification, notes, flashcards, practice quizzes, and optional Gemini AI via Firebase AI Logic.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

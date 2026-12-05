@@ -1,0 +1,227 @@
+package com.example.ui.theme
+
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
+import com.example.domain.ThemeColorPreset
+
+@Immutable
+data class StudySemanticColors(
+    val verifiedFg: Color,
+    val verifiedBg: Color,
+    val unverifiedFg: Color,
+    val unverifiedBg: Color,
+    val aiFg: Color,
+    val aiBg: Color,
+)
+
+val LightSemanticColors = StudySemanticColors(
+    verifiedFg = Color(0xFF15803D),
+    verifiedBg = Color(0xFFDCFCE7),
+    unverifiedFg = Color(0xFFB45309),
+    unverifiedBg = Color(0xFFFEF3C7),
+    aiFg = Color(0xFF1D4ED8),
+    aiBg = Color(0xFFDBEAFE),
+)
+
+val DarkSemanticColors = StudySemanticColors(
+    verifiedFg = Color(0xFF86EFAC),
+    verifiedBg = Color(0xFF14532D),
+    unverifiedFg = Color(0xFFFCD34D),
+    unverifiedBg = Color(0xFF78350F),
+    aiFg = Color(0xFF93C5FD),
+    aiBg = Color(0xFF1E3A8A),
+)
+
+val LocalStudySemanticColors = staticCompositionLocalOf { LightSemanticColors }
+
+private val LightBackground = Color(0xFFF7F8FA)
+private val LightOnBackground = Color(0xFF181B20)
+private val LightSurface = Color(0xFFFFFFFF)
+private val LightOnSurface = Color(0xFF181B20)
+private val LightSurfaceVariant = Color(0xFFECEEF3)
+private val LightOnSurfaceVariant = Color(0xFF5A606A)
+private val LightOutline = Color(0xFFD6DAE2)
+private val LightOutlineVariant = Color(0xFFE1E4EC)
+private val LightError = Color(0xFFBA1A1A)
+private val LightErrorContainer = Color(0xFFFFDAD6)
+private val LightOnErrorContainer = Color(0xFF410002)
+
+private val DarkBackground = Color(0xFF101317)
+private val DarkOnBackground = Color(0xFFE8ECF2)
+private val DarkSurface = Color(0xFF181C22)
+private val DarkOnSurface = Color(0xFFE8ECF2)
+private val DarkSurfaceVariant = Color(0xFF232932)
+private val DarkOnSurfaceVariant = Color(0xFFA8B0BC)
+private val DarkOutline = Color(0xFF343B46)
+private val DarkOutlineVariant = Color(0xFF2B313B)
+private val DarkError = Color(0xFFFFB4AB)
+private val DarkErrorContainer = Color(0xFF93000A)
+private val DarkOnErrorContainer = Color(0xFFFFDAD6)
+
+val IndigoLightScheme = lightColorScheme(
+    primary = Color(0xFF3953B5),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFDEE3FF),
+    onPrimaryContainer = Color(0xFF081A5C),
+    secondary = Color(0xFFB45309),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFFEF3C7),
+    onSecondaryContainer = Color(0xFF451A03),
+    tertiary = Color(0xFF0F6B5B),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFC8EFE5),
+    onTertiaryContainer = Color(0xFF052E26),
+    background = LightBackground,
+    onBackground = LightOnBackground,
+    surface = LightSurface,
+    onSurface = LightOnSurface,
+    surfaceVariant = LightSurfaceVariant,
+    onSurfaceVariant = LightOnSurfaceVariant,
+    outline = LightOutline,
+    outlineVariant = LightOutlineVariant,
+    error = LightError,
+    errorContainer = LightErrorContainer,
+    onErrorContainer = LightOnErrorContainer,
+)
+
+val IndigoDarkScheme = darkColorScheme(
+    primary = Color(0xFFB7C4FF),
+    onPrimary = Color(0xFF132A7D),
+    primaryContainer = Color(0xFF233B96),
+    onPrimaryContainer = Color(0xFFDEE3FF),
+    secondary = Color(0xFFFBBF24),
+    onSecondary = Color(0xFF452400),
+    secondaryContainer = Color(0xFF5D3A08),
+    onSecondaryContainer = Color(0xFFFDE68A),
+    tertiary = Color(0xFF7CD9C4),
+    onTertiary = Color(0xFF00382E),
+    tertiaryContainer = Color(0xFF0C4A3F),
+    onTertiaryContainer = Color(0xFFA9F4E2),
+    background = DarkBackground,
+    onBackground = DarkOnBackground,
+    surface = DarkSurface,
+    onSurface = DarkOnSurface,
+    surfaceVariant = DarkSurfaceVariant,
+    onSurfaceVariant = DarkOnSurfaceVariant,
+    outline = DarkOutline,
+    outlineVariant = DarkOutlineVariant,
+    error = DarkError,
+    errorContainer = DarkErrorContainer,
+    onErrorContainer = DarkOnErrorContainer,
+)
+
+val EmeraldLightScheme = IndigoLightScheme.copy(
+    primary = Color(0xFF0F6B5B),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFC8EFE5),
+    onPrimaryContainer = Color(0xFF052E26),
+    tertiary = Color(0xFF355C7D),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFD8E8F8),
+    onTertiaryContainer = Color(0xFF0B253A),
+)
+
+val EmeraldDarkScheme = IndigoDarkScheme.copy(
+    primary = Color(0xFF7CD9C4),
+    onPrimary = Color(0xFF00382E),
+    primaryContainer = Color(0xFF0C4A3F),
+    onPrimaryContainer = Color(0xFFA9F4E2),
+    tertiary = Color(0xFFA6CBE8),
+    onTertiary = Color(0xFF0D2E48),
+    tertiaryContainer = Color(0xFF234663),
+    onTertiaryContainer = Color(0xFFD8E8F8),
+)
+
+val PurpleLightScheme = IndigoLightScheme.copy(
+    primary = Color(0xFF6750A4),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFEADDFF),
+    onPrimaryContainer = Color(0xFF21005D),
+    tertiary = Color(0xFF00677D),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFB6EBFA),
+    onTertiaryContainer = Color(0xFF001F27),
+)
+
+val PurpleDarkScheme = IndigoDarkScheme.copy(
+    primary = Color(0xFFD0BCFF),
+    onPrimary = Color(0xFF381E72),
+    primaryContainer = Color(0xFF4F378B),
+    onPrimaryContainer = Color(0xFFEADDFF),
+    tertiary = Color(0xFF7AD2E8),
+    onTertiary = Color(0xFF003642),
+    tertiaryContainer = Color(0xFF004E5F),
+    onTertiaryContainer = Color(0xFFB6EBFA),
+)
+
+val TealLightScheme = IndigoLightScheme.copy(
+    primary = Color(0xFF00677D),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFB6EBFA),
+    onPrimaryContainer = Color(0xFF001F27),
+    tertiary = Color(0xFF3953B5),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFDEE3FF),
+    onTertiaryContainer = Color(0xFF081A5C),
+)
+
+val TealDarkScheme = IndigoDarkScheme.copy(
+    primary = Color(0xFF7AD2E8),
+    onPrimary = Color(0xFF003642),
+    primaryContainer = Color(0xFF004E5F),
+    onPrimaryContainer = Color(0xFFB6EBFA),
+    tertiary = Color(0xFFB7C4FF),
+    onTertiary = Color(0xFF132A7D),
+    tertiaryContainer = Color(0xFF233B96),
+    onTertiaryContainer = Color(0xFFDEE3FF),
+)
+
+val AmberLightScheme = IndigoLightScheme.copy(
+    primary = Color(0xFF9C4D00),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFFFDCC2),
+    onPrimaryContainer = Color(0xFF331500),
+    secondary = Color(0xFF00677D),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFB6EBFA),
+    onSecondaryContainer = Color(0xFF001F27),
+    tertiary = Color(0xFF355C7D),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFD8E8F8),
+    onTertiaryContainer = Color(0xFF0B253A),
+)
+
+val AmberDarkScheme = IndigoDarkScheme.copy(
+    primary = Color(0xFFFFB780),
+    onPrimary = Color(0xFF542600),
+    primaryContainer = Color(0xFF773900),
+    onPrimaryContainer = Color(0xFFFFDCC2),
+    secondary = Color(0xFF7AD2E8),
+    onSecondary = Color(0xFF003642),
+    secondaryContainer = Color(0xFF004E5F),
+    onSecondaryContainer = Color(0xFFB6EBFA),
+    tertiary = Color(0xFFA6CBE8),
+    onTertiary = Color(0xFF0D2E48),
+    tertiaryContainer = Color(0xFF234663),
+    onTertiaryContainer = Color(0xFFD8E8F8),
+)
+
+fun swatchColorForPreset(preset: ThemeColorPreset): Color = when (preset) {
+    ThemeColorPreset.DYNAMIC, ThemeColorPreset.INDIGO -> Color(0xFF3953B5)
+    ThemeColorPreset.EMERALD -> Color(0xFF0F6B5B)
+    ThemeColorPreset.PURPLE -> Color(0xFF6750A4)
+    ThemeColorPreset.TEAL -> Color(0xFF00677D)
+    ThemeColorPreset.AMBER -> Color(0xFF9C4D00)
+}
+
+fun presetColorScheme(preset: ThemeColorPreset, darkTheme: Boolean): ColorScheme = when (preset) {
+    ThemeColorPreset.DYNAMIC, ThemeColorPreset.INDIGO -> if (darkTheme) IndigoDarkScheme else IndigoLightScheme
+    ThemeColorPreset.EMERALD -> if (darkTheme) EmeraldDarkScheme else EmeraldLightScheme
+    ThemeColorPreset.PURPLE -> if (darkTheme) PurpleDarkScheme else PurpleLightScheme
+    ThemeColorPreset.TEAL -> if (darkTheme) TealDarkScheme else TealLightScheme
+    ThemeColorPreset.AMBER -> if (darkTheme) AmberDarkScheme else AmberLightScheme
+}

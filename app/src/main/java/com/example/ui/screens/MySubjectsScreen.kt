@@ -1,0 +1,242 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.data.local.GuidanceEngine
+import com.example.data.local.SubjectEntity
+import com.example.ui.StudyHubUiState
+import com.example.ui.StudyHubViewModel
+import com.example.ui.components.AddSubjectDialog
+import com.example.ui.components.BackNavigationButton
+import com.example.ui.components.ConfirmDestructiveDialog
+import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.InfoIconButton
+import com.example.ui.components.PaperBadge
+import com.example.ui.components.SelectableChoiceChip
+import com.example.ui.components.StudyInfoDialog
+
+private val MY_SUBJECT_FILTERS = listOf("সবগুলো", "১ম পত্র", "২য় পত্র", "ব্যবসায় শিক্ষা", "আবশ্যিক")
+
+@Composable
+fun MySubjectsScreen(
+    uiState: StudyHubUiState,
+    viewModel: StudyHubViewModel,
+    onBack: () -> Unit,
+    onOpenSubject: (Long) -> Unit,
+) {
+    var selectedFilter by remember { mutableStateOf("সবগুলো") }
+    var searchQuery by remember { mutableStateOf("") }
+    var showAddDialog by remember { mutableStateOf(false) }
+    var subjectToDelete by remember { mutableStateOf<SubjectEntity?>(null) }
+    var showInfoDialog by remember { mutableStateOf(false) }
+
+    val filtered = remember(uiState.subjectsWithStats, selectedFilter, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        uiState.subjectsWithStats.filter { item ->
+            val sub = item.subject
+            val matchesFilter = when (selectedFilter) {
+                "সবগুলো" -> true
+                "১ম পত্র" -> sub.paperLabel.contains("১ম")
+                "২য় পত্র" -> sub.paperLabel.contains("২য়")
+                "ব্যবসায় শিক্ষা" -> sub.category == "ব্যবসায় শিক্ষা"
+                "আবশ্যিক" -> sub.category == "আবশ্যিক" || sub.paperLabel == "আবশ্যিক"
+                else -> true
+            }
+            val matchesQuery = q.isEmpty() || sub.nameBn.lowercase().contains(q) || sub.codeLabel.lowercase().contains(q)
+            matchesFilter && matchesQuery
+        }
+    }
+
+    Scaffold(
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = { showAddDialog = true },
+                icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                text = { Text("নতুন বিষয়") },
+                modifier = Modifier.navigationBarsPadding(),
+            )
+        },
+        containerColor = Color.Transparent,
+    ) { innerPadding ->
+        LazyColumn(
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .statusBarsPadding()
+                .testTag("my_subjects_screen"),
+        ) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        BackNavigationButton(onClick = onBack)
+                        Text(
+                            text = "আমার বিষয়সমূহ পরিচালনা",
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
+                    }
+                    InfoIconButton(onClick = { showInfoDialog = true })
+                }
+            }
+
+            item {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("বিষয়ের নাম বা কোড...") },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(MY_SUBJECT_FILTERS) { filter ->
+                        SelectableChoiceChip(
+                            label = filter,
+                            selected = selectedFilter == filter,
+                            onClick = { selectedFilter = filter },
+                        )
+                    }
+                }
+            }
+
+            if (filtered.isEmpty()) {
+                item {
+                    EmptyStateCard(
+                        icon = Icons.Filled.MenuBook,
+                        title = "কোনো বিষয় পাওয়া যায়নি",
+                        subtitle = "ফিল্টার পরিবর্তন করুন অথবা নতুন বিষয় যুক্ত করুন।",
+                    )
+                }
+            } else {
+                items(filtered, key = { it.subject.id }) { stat ->
+                    val sub = stat.subject
+                    Card(
+                        onClick = { onOpenSubject(sub.id) },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    PaperBadge(label = sub.paperLabel)
+                                    Text(
+                                        text = "কোড: ${sub.codeLabel}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Text(
+                                    text = sub.nameBn,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                )
+                                Text(
+                                    text = "অধ্যায় ${GuidanceEngine.toBanglaDigits(stat.totalChapters)}টি • সম্পন্ন ${GuidanceEngine.toBanglaDigits(stat.progressPercent)}%",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            IconButton(
+                                onClick = { subjectToDelete = sub },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("delete_subject_${sub.id}"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.DeleteOutline,
+                                    contentDescription = "বিষয় মুছুন",
+                                    tint = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    AddSubjectDialog(
+        open = showAddDialog,
+        onDismiss = { showAddDialog = false },
+        onConfirm = { name, paper, cat, code ->
+            viewModel.addSubject(name, paper, cat, code)
+            showAddDialog = false
+        },
+    )
+
+    ConfirmDestructiveDialog(
+        open = subjectToDelete != null,
+        title = "বিষয় মুছে ফেলবেন?",
+        message = subjectToDelete?.let { "'${it.nameBn} (${it.paperLabel})' এবং এর সকল অধ্যায়, নোট ও প্রশ্ন স্থায়ীভাবে মুছে যাবে।" }.orEmpty(),
+        confirmLabel = "মুছে ফেলুন",
+        onDismiss = { subjectToDelete = null },
+        onConfirm = {
+            subjectToDelete?.let { viewModel.deleteSubject(it.id) }
+            subjectToDelete = null
+        },
+    )
+
+    StudyInfoDialog(
+        open = showInfoDialog,
+        title = "বিষয় পরিচালনা",
+        items = listOf(
+            "কাস্টম বিষয়" to "চতুর্থ বিষয় বা অতিরিক্ত পত্র যোগ করতে পারেন এবং অপ্রয়োজনীয় বিষয় মুছে ফেলতে পারেন।",
+        ),
+        onDismiss = { showInfoDialog = false },
+    )
+}

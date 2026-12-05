@@ -1,6 +1,12 @@
-node_modules/
-dist/
+.gradle/
+build/
+app/build/
+*.iml
+.idea/
+local.properties
 .env
 .env.local
 .DS_Store
 *.log
+captures/
+.cxx/

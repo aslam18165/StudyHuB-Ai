@@ -1,0 +1,939 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.Login
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Contrast
+import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Quiz
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.local.GuidanceEngine
+import com.example.domain.AiTaskState
+import com.example.domain.DailyIntensity
+import com.example.domain.DailyRecommendationItem
+import com.example.domain.FocusProblemItem
+import com.example.ui.StudyHubUiState
+import com.example.ui.StudyHubViewModel
+import com.example.ui.formatStudyMinutesBn
+import com.example.ui.components.ChapterPriorityBadge
+import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.LabeledProgressBar
+import com.example.ui.components.ModeStatusPill
+import com.example.ui.components.SectionHeaderRow
+import com.example.ui.components.StudyGoalDialog
+import com.example.ui.components.StudyInfoDialog
+import com.example.ui.components.SubjectProgressRingCard
+import com.example.ui.components.WeeklyStreakStripCard
+import com.example.ui.components.studyCardBorder
+import com.example.ui.components.studyCardContainerColor
+import com.example.ui.components.studyCardGlow
+
+@Composable
+fun HomeScreen(
+    uiState: StudyHubUiState,
+    viewModel: StudyHubViewModel,
+    onOpenSubjects: () -> Unit,
+    onOpenSubject: (Long) -> Unit,
+    onOpenChapter: (Long) -> Unit,
+    onOpenSearch: () -> Unit,
+    onOpenAiSettings: () -> Unit,
+    onOpenRevisionQuiz: () -> Unit,
+    bottomContentPadding: androidx.compose.ui.unit.Dp = 96.dp,
+) {
+    val context = LocalContext.current
+    var showOverflowMenu by remember { mutableStateOf(false) }
+    var showInfoDialog by remember { mutableStateOf(false) }
+    var showGoalDialog by remember { mutableStateOf(false) }
+
+    val stats = uiState.summaryStats
+    val guidance = uiState.dailyStudyGuidance
+    val remainingChapters = maxOf(0, stats.totalChapters - stats.completedChapters)
+    val revisionNeededCount = uiState.practiceQuestions.count { it.needsRevision }
+
+    LazyColumn(
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 12.dp,
+            bottom = bottomContentPadding,
+        ),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .testTag("home_screen"),
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.studyhub_logo),
+                        contentDescription = "StudyHub লোগো",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp)),
+                    )
+                    Column {
+                        Text(
+                            text = "StudyHub",
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                        Text(
+                            text = "HSC ব্যবসায় শিক্ষা • অফলাইন ট্র্যাকার",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ModeStatusPill(
+                        isAiReady = uiState.aiModeStatus.isAiActive,
+                        preferOffline = uiState.aiModeStatus.preferOfflineMode,
+                        isSignedIn = uiState.aiModeStatus.isSignedIn,
+                        providerLabel = "Gemini AI",
+                        modifier = Modifier
+                            .clickable(onClick = onOpenAiSettings)
+                            .testTag("home_mode_pill"),
+                    )
+                    IconButton(
+                        onClick = onOpenSearch,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("home_search_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Search,
+                            contentDescription = "সার্চ করুন",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    Box {
+                        IconButton(
+                            onClick = { showOverflowMenu = true },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("home_overflow_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.MoreVert,
+                                contentDescription = "আরও অপশন",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showOverflowMenu,
+                            onDismissRequest = { showOverflowMenu = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("অ্যাপের পরিচিতি ও গাইড") },
+                                leadingIcon = { Icon(Icons.Filled.Info, contentDescription = null) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    showInfoDialog = true
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("থিম বদল (${uiState.preferences.themeMode.labelBn})") },
+                                leadingIcon = { Icon(Icons.Filled.Contrast, contentDescription = null) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    viewModel.cycleThemeMode()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("অ্যাপ রিফ্রেশ করুন") },
+                                leadingIcon = { Icon(Icons.Filled.Refresh, contentDescription = null) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    viewModel.refreshApp(showFeedback = true)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = studyCardContainerColor()),
+                border = studyCardBorder(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .studyCardGlow(24.dp)
+                    .testTag("home_hero_card"),
+            ) {
+                Column {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(110.dp),
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.studyhub_banner),
+                            contentDescription = "HSC ব্যবসায় শিক্ষা স্টাডি ব্যানার",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)),
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = guidance.headlineBn,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = guidance.summaryBn,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                            ) {
+                                Text(
+                                    text = "${GuidanceEngine.toBanglaDigits(stats.overallPercent)}%",
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(16.dp),
+                    ) {
+                        LabeledProgressBar(
+                            progress = stats.overallProgressFraction,
+                            percent = stats.overallPercent,
+                            label = "সামগ্রিক সিলেবাস অগ্রগতি (${GuidanceEngine.toBanglaDigits(stats.completedChapters)}/${GuidanceEngine.toBanglaDigits(stats.totalChapters)} অধ্যায়)",
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            HeroStatTile(
+                                value = "${GuidanceEngine.toBanglaDigits(stats.completedTopics)}/${GuidanceEngine.toBanglaDigits(stats.totalTopics)}",
+                                label = "টপিক সম্পন্ন",
+                                modifier = Modifier.weight(1f),
+                            )
+                            HeroStatTile(
+                                value = GuidanceEngine.toBanglaDigits(stats.savedNotesCount),
+                                label = "নোট সংরক্ষিত",
+                                modifier = Modifier.weight(1f),
+                            )
+                            HeroStatTile(
+                                value = GuidanceEngine.toBanglaDigits(stats.bookmarkedCount),
+                                label = "বুকমার্ক",
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Flag,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(
+                                        text = guidance.dailyPaceNoteBn,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                                TextButton(
+                                    onClick = { showGoalDialog = true },
+                                    modifier = Modifier.testTag("home_goal_settings_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Tune,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("লক্ষ্য বদলান")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            WeeklyStreakStripCard(streak = uiState.studyStreakSummary)
+        }
+
+        item {
+            Card(
+                onClick = onOpenRevisionQuiz,
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = studyCardContainerColor(MaterialTheme.colorScheme.secondaryContainer)),
+                border = studyCardBorder(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .studyCardGlow(20.dp)
+                    .testTag("home_revision_quiz_banner"),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.secondary),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Quiz,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondary,
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = "দৈনিক রিভিশন কুইজ ও ফ্ল্যাশকার্ড",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                            Text(
+                                text = "সংরক্ষিত প্রশ্ন ${GuidanceEngine.toBanglaDigits(uiState.practiceQuestions.size)}টি • রিভিশন বাকি ${GuidanceEngine.toBanglaDigits(revisionNeededCount)}টি • কার্ড ${GuidanceEngine.toBanglaDigits(uiState.flashcards.size)}টি",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = "কুইজ খুলুন",
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
+            }
+        }
+
+        if (uiState.subjectsWithStats.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionHeaderRow(
+                        icon = Icons.Filled.MenuBook,
+                        title = "বিষয়ভিত্তিক অগ্রগতি",
+                        badgeText = "${GuidanceEngine.toBanglaDigits(uiState.subjectsWithStats.size)}টি",
+                        actionLabel = "সব দেখুন",
+                        onActionClick = onOpenSubjects,
+                        actionTestTag = "home_all_subjects_button",
+                    )
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(uiState.subjectsWithStats, key = { it.subject.id }) { item ->
+                            SubjectProgressRingCard(
+                                item = item,
+                                onClick = { onOpenSubject(item.subject.id) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            SectionHeaderRow(
+                icon = Icons.Filled.EditNote,
+                title = "আজকের প্রস্তাবিত পড়া",
+                badgeText = if (guidance.recommendations.isEmpty()) null else "${GuidanceEngine.toBanglaDigits(guidance.recommendations.size)}টি",
+            )
+        }
+
+        item(key = "daily_target_planner") {
+            DailyTargetPlannerCard(
+                uiState = uiState,
+                onApplyStudyMinutes = { minutes ->
+                    viewModel.setDailyStudyMinutesAndPlan(minutes, autoPlanWithAi = true)
+                },
+                onSendChatMessage = { message ->
+                    viewModel.sendDailyPlannerChatMessage(message)
+                },
+                onResetCustomPlan = {
+                    viewModel.clearCustomAiDailyPlan()
+                },
+                onDismissError = {
+                    viewModel.dismissDailyPlannerError()
+                },
+                onSignIn = {
+                    viewModel.signInWithGoogle(context)
+                },
+                onOpenAiSettings = onOpenAiSettings,
+            )
+        }
+
+        if (guidance.recommendations.isEmpty()) {
+            item {
+                EmptyStateCard(
+                    icon = Icons.Filled.CheckCircle,
+                    title = if (guidance.isAllCompleted) "সব অধ্যায় সম্পন্ন হয়েছে!" else "নতুন প্রস্তাবনা পাওয়া যায়নি",
+                    subtitle = if (guidance.isAllCompleted) {
+                        "অভিনন্দন! নিয়মিত রিভিশন কুইজ ও ফ্ল্যাশকার্ড দিয়ে প্রস্তুতি ঝালিয়ে নিন।"
+                    } else {
+                        "বিষয় ও অধ্যায় যোগ করলে এখানে প্রতিদিনের পড়ার পরামর্শ দেখাবে।"
+                    },
+                )
+            }
+        } else {
+            items(guidance.recommendations, key = { it.chapterId }) { rec ->
+                DailyRecommendationCard(
+                    item = rec,
+                    onClick = { onOpenChapter(rec.chapterId) },
+                    onComplete = { viewModel.toggleChapterCompleted(rec.chapterId, true) },
+                )
+            }
+        }
+
+        item {
+            DailyAiInsightCard(
+                uiState = uiState,
+                onRequestInsight = { force -> viewModel.requestDailyAiInsight(force) },
+                onDismissInsight = { viewModel.dismissDailyAiInsight() },
+                onSignIn = { viewModel.signInWithGoogle(context) },
+                onOpenAiSettings = onOpenAiSettings,
+            )
+        }
+
+        item {
+            SectionHeaderRow(
+                icon = Icons.Filled.WarningAmber,
+                title = "মনোযোগ প্রয়োজন এমন অধ্যায়",
+                badgeText = if (uiState.focusProblems.isEmpty()) null else "${GuidanceEngine.toBanglaDigits(uiState.focusProblems.size)}টি",
+            )
+        }
+
+        if (uiState.focusProblems.isEmpty()) {
+            item {
+                EmptyStateCard(
+                    icon = Icons.Filled.CheckCircle,
+                    title = "কোনো অসমাপ্ত জট পাওয়া যায়নি",
+                    subtitle = "আপনার অধ্যায়গুলো সুন্দরভাবে গুছানো আছে।",
+                )
+            }
+        } else {
+            items(uiState.focusProblems.take(6), key = { it.id }) { problem ->
+                FocusProblemCard(
+                    item = problem,
+                    onClick = { onOpenChapter(problem.chapterId) },
+                )
+            }
+        }
+    }
+
+    StudyInfoDialog(
+        open = showInfoDialog,
+        title = "StudyHub — HSC বিজনেস স্টাডিজ",
+        items = listOf(
+            "অফলাইন ও নিরাপদ" to "আপনার সমস্ত অধ্যায়, টপিক, নোট, ফ্ল্যাশকার্ড এবং অনুশীলন প্রশ্ন ডিভাইসের লোকাল ডেটাবেসে সংরক্ষিত থাকে।",
+            "ক্লিন অফলাইন ও AI মোড" to "কোনো অতিরিক্ত ব্যয় বা জটিলতা ছাড়াই অফলাইন মোডে কাজ করে; চাইলে Google অ্যাকাউন্ট দিয়ে সাইন-ইন করে Gemini AI ব্যবহার করতে পারবেন।",
+            "ব্যাকআপ ও রিস্টোর" to "সেটিংস থেকে যেকোনো সময় JSON ব্যাকআপ এবং নোট .txt ফাইল আকারে এক্সপোর্ট ও পুনরুদ্ধার করা যায়।",
+        ),
+        footerNote = "নির্দেশনা: প্রাথমিক নমুনা সিলেবাস বোর্ড বইয়ের সাথে মিলিয়ে 'যাচাইকৃত' হিসেবে চিহ্নিত করুন।",
+        onDismiss = { showInfoDialog = false },
+    )
+
+    StudyGoalDialog(
+        open = showGoalDialog,
+        currentTargetDays = uiState.preferences.targetDays,
+        currentIntensity = uiState.preferences.dailyIntensity,
+        remainingChaptersCount = remainingChapters,
+        onDismiss = { showGoalDialog = false },
+        onSaveTargetDays = { days -> viewModel.setTargetDays(days) },
+        onSelectIntensity = { intensity: DailyIntensity -> viewModel.setDailyIntensity(intensity) },
+    )
+}
+
+@Composable
+private fun HeroStatTile(
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DailyRecommendationCard(
+    item: DailyRecommendationItem,
+    onClick: () -> Unit,
+    onComplete: () -> Unit,
+) {
+    Card(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = studyCardContainerColor()),
+        border = studyCardBorder(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .studyCardGlow(16.dp)
+            .testTag("daily_rec_${item.chapterId}"),
+    ) {
+        Row(
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+        ) {
+            IconButton(
+                onClick = onComplete,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("complete_rec_${item.chapterId}"),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.RadioButtonUnchecked,
+                    contentDescription = "সম্পন্ন হিসেবে চিহ্নিত করুন",
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Column(
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "${item.subjectNameBn} (${item.paperLabel})",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.align(Alignment.CenterVertically),
+                    )
+                    if (item.isBookmarked) {
+                        Icon(
+                            imageVector = Icons.Filled.Bookmark,
+                            contentDescription = "বুকমার্ক করা",
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier
+                                .size(14.dp)
+                                .align(Alignment.CenterVertically),
+                        )
+                    }
+                    Box(modifier = Modifier.align(Alignment.CenterVertically)) {
+                        ChapterPriorityBadge(priorityLevel = item.priorityLevel)
+                    }
+                    item.allocatedMinutes?.let { minutes ->
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                            modifier = Modifier.align(Alignment.CenterVertically),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Schedule,
+                                    contentDescription = "নির্ধারিত সময়",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(11.dp),
+                                )
+                                Text(
+                                    text = formatStudyMinutesBn(minutes),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
+                }
+                Text(
+                    text = "অধ্যায় ${GuidanceEngine.toBanglaDigits(item.chapterNumber)}: ${item.chapterTitleBn}",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = item.reasonBn,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (item.pendingTopicTitles.isNotEmpty()) {
+                    Text(
+                        text = "বাকি টপিক: ${item.pendingTopicTitles.joinToString(", ")}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DailyAiInsightCard(
+    uiState: StudyHubUiState,
+    onRequestInsight: (Boolean) -> Unit,
+    onDismissInsight: () -> Unit,
+    onSignIn: () -> Unit,
+    onOpenAiSettings: () -> Unit,
+) {
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = studyCardContainerColor()),
+        border = studyCardBorder(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .studyCardGlow(20.dp)
+            .testTag("daily_ai_insight_card"),
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(16.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.AutoAwesome,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = "আজকের AI পড়ার কৌশল",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                TextButton(onClick = onOpenAiSettings) {
+                    Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("মোড")
+                }
+            }
+
+            if (!uiState.aiModeStatus.isAiActive) {
+                Text(
+                    text = if (uiState.aiModeStatus.preferOfflineMode) {
+                        "অফলাইন মোড চালু আছে। চাইলে AI মোড সেটিংস থেকে অনলাইন Gemini AI সক্রিয় করতে পারেন।"
+                    } else {
+                        "ব্যক্তিগতকৃত আজকের পড়ার কৌশল পেতে Google অ্যাকাউন্ট দিয়ে সাইন-ইন করুন।"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (!uiState.aiModeStatus.preferOfflineMode && !uiState.aiModeStatus.isSignedIn) {
+                    Button(
+                        enabled = !uiState.authActionBusy,
+                        onClick = onSignIn,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("home_ai_signin_button"),
+                    ) {
+                        if (uiState.authActionBusy) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, modifier = Modifier.size(16.dp))
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (uiState.authActionBusy) "সাইন-ইন হচ্ছে..." else "Google দিয়ে সাইন-ইন করুন")
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = onOpenAiSettings,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("AI ও অফলাইন মোড সেটিংস")
+                    }
+                }
+            } else {
+                when (val state = uiState.dailyAiInsightState) {
+                    is AiTaskState.Idle -> {
+                        Text(
+                            text = "আজকের বাকি অধ্যায় ও সময় অনুযায়ী সংক্ষিপ্ত রোডম্যাপ পেতে নিচের বাটনে চাপুন।",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Button(
+                            onClick = { onRequestInsight(false) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("request_daily_ai_insight_button"),
+                        ) {
+                            Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("AI পড়ার পরামর্শ আনুন")
+                        }
+                    }
+                    is AiTaskState.Loading -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Text(
+                                text = "আজকের পড়ার কৌশল তৈরি হচ্ছে...",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    is AiTaskState.Error -> {
+                        Text(
+                            text = state.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { onRequestInsight(true) }) {
+                                Text("আবার চেষ্টা করুন")
+                            }
+                            TextButton(onClick = onDismissInsight) {
+                                Text("বন্ধ করুন")
+                            }
+                        }
+                    }
+                    is AiTaskState.Success -> {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                        ) {
+                            Text(
+                                text = state.data,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(12.dp),
+                            )
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.End,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            TextButton(onClick = { onRequestInsight(true) }) {
+                                Text("নতুন পরামর্শ")
+                            }
+                            TextButton(onClick = onDismissInsight) {
+                                Text("লুকান")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FocusProblemCard(
+    item: FocusProblemItem,
+    onClick: () -> Unit,
+) {
+    Card(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = studyCardContainerColor()),
+        border = studyCardBorder(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .studyCardGlow(16.dp)
+            .testTag("focus_problem_${item.id}"),
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(14.dp),
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = "${item.subjectNameBn} (${item.paperLabel})",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f),
+                )
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                ) {
+                    Text(
+                        text = item.type.labelBn,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+            }
+            Text(
+                text = "অধ্যায় ${GuidanceEngine.toBanglaDigits(item.chapterNumber)}: ${item.chapterTitleBn}",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = item.detailBn,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}

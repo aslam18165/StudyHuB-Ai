@@ -1,0 +1,611 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Login
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.example.ui.StudyHubUiState
+import com.example.ui.components.SelectableChoiceChip
+import com.example.ui.components.studyCardBorder
+import com.example.ui.components.studyCardContainerColor
+import com.example.ui.components.studyCardGlow
+import com.example.ui.formatStudyMinutesBn
+import com.example.ui.theme.LocalStudySemanticColors
+import kotlin.math.roundToInt
+
+private val QUICK_TIME_PRESETS_MIN = listOf(60, 120, 180, 240)
+private val CHAT_QUICK_PROMPTS = listOf(
+    "আজ শুধু ২টি বিষয় পড়তে চাই",
+    "বোর্ড ফোকাস অধ্যায় আগে দাও",
+    "আজ হালকা রিভিশন রুটিন দাও",
+    "হিসাববিজ্ঞান ও ব্যবস্থাপনা বেশি রাখো",
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun DailyTargetPlannerCard(
+    uiState: StudyHubUiState,
+    onApplyStudyMinutes: (Int) -> Unit,
+    onSendChatMessage: (String) -> Unit,
+    onResetCustomPlan: () -> Unit,
+    onDismissError: () -> Unit,
+    onSignIn: () -> Unit,
+    onOpenAiSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val planner = uiState.dailyTargetPlanner
+    val guidance = uiState.dailyStudyGuidance
+    val semantic = LocalStudySemanticColors.current
+    val savedMinutes = uiState.preferences.dailyStudyMinutes ?: 120
+
+    var sliderMinutes by remember { mutableIntStateOf(savedMinutes) }
+    var chatExpanded by remember { mutableStateOf(false) }
+    var chatInput by remember { mutableStateOf("") }
+
+    LaunchedEffect(savedMinutes) {
+        sliderMinutes = savedMinutes
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("daily_target_planner_card"),
+    ) {
+        Card(
+            shape = RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(containerColor = studyCardContainerColor()),
+            border = studyCardBorder(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .studyCardGlow(22.dp),
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(16.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (guidance.isAiPlanned) semantic.aiBg else MaterialTheme.colorScheme.primaryContainer
+                                ),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.AutoAwesome,
+                                contentDescription = null,
+                                tint = if (guidance.isAiPlanned) semantic.aiFg else MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        Column {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = "প্রতিদিনের টার্গেট ও AI প্ল্যানার",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                if (guidance.isAiPlanned) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = semantic.aiBg,
+                                    ) {
+                                        Text(
+                                            text = "AI সক্রিয়",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = semantic.aiFg,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = "পড়ার সময় ঠিক করুন বা AI-এর সাথে কথা বলে বদলান",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (guidance.isAiPlanned) {
+                            IconButton(
+                                onClick = onResetCustomPlan,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("reset_ai_daily_plan_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.RestartAlt,
+                                    contentDescription = "স্বাভাবিক রুটিনে ফিরুন",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = if (chatExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(CircleShape)
+                                .clickable { chatExpanded = !chatExpanded }
+                                .testTag("toggle_daily_planner_chat_button"),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (chatExpanded) Icons.Filled.ExpandLess else Icons.Filled.Chat,
+                                    contentDescription = "AI চ্যাট খুলুন",
+                                    tint = if (chatExpanded) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Text(
+                                    text = if (chatExpanded) "বন্ধ" else "AI চ্যাট",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (chatExpanded) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(12.dp),
+                    ) {
+                        Text(
+                            text = guidance.headlineBn,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = guidance.summaryBn,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        if (guidance.dailyPaceNoteBn.isNotBlank() && guidance.dailyPaceNoteBn != guidance.summaryBn) {
+                            Text(
+                                text = guidance.dailyPaceNoteBn,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Schedule,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = "আজ আমি পড়তে পারব",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                        ) {
+                            Text(
+                                text = formatStudyMinutesBn(sliderMinutes),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        QUICK_TIME_PRESETS_MIN.forEach { presetMin ->
+                            val selected = sliderMinutes == presetMin
+                            SelectableChoiceChip(
+                                label = formatStudyMinutesBn(presetMin),
+                                selected = selected,
+                                onClick = {
+                                    sliderMinutes = presetMin
+                                    onApplyStudyMinutes(presetMin)
+                                },
+                                modifier = Modifier.testTag("daily_time_preset_$presetMin"),
+                            )
+                        }
+                    }
+
+                    Slider(
+                        value = sliderMinutes.toFloat().coerceIn(30f, 480f),
+                        onValueChange = { raw ->
+                            val snapped = ((raw / 30f).roundToInt() * 30).coerceIn(30, 480)
+                            sliderMinutes = snapped
+                        },
+                        onValueChangeFinished = {
+                            onApplyStudyMinutes(sliderMinutes)
+                        },
+                        valueRange = 30f..480f,
+                        steps = 14,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("daily_study_time_slider"),
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "৩০ মিনিট – ৮ ঘণ্টা",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Button(
+                            enabled = !planner.isPlanning,
+                            onClick = { onApplyStudyMinutes(sliderMinutes) },
+                            modifier = Modifier.testTag("apply_daily_time_ai_button"),
+                        ) {
+                            Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("AI দিয়ে টার্গেট সেট")
+                        }
+                    }
+                }
+
+                if (planner.errorMessage != null) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(12.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                Text(
+                                    text = planner.errorMessage,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton(
+                                    onClick = onDismissError,
+                                    modifier = Modifier.size(28.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Close,
+                                        contentDescription = "বন্ধ করুন",
+                                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
+                            if (!uiState.aiModeStatus.isAiActive) {
+                                if (!uiState.aiModeStatus.preferOfflineMode && !uiState.aiModeStatus.isSignedIn) {
+                                    Button(
+                                        enabled = !uiState.authActionBusy,
+                                        onClick = onSignIn,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(if (uiState.authActionBusy) "সাইন-ইন হচ্ছে..." else "Google দিয়ে সাইন-ইন করুন")
+                                    }
+                                } else {
+                                    OutlinedButton(
+                                        onClick = onOpenAiSettings,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text("AI ও অফলাইন মোড সেটিংস")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = chatExpanded,
+                    enter = fadeIn(tween(200)) + expandVertically(tween(220)),
+                    exit = fadeOut(tween(150)) + shrinkVertically(tween(200)),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Text(
+                            text = "AI-কে বলুন আজ কী পড়তে চান বা বাদ দিতে চান",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(CHAT_QUICK_PROMPTS) { prompt ->
+                                SelectableChoiceChip(
+                                    label = prompt,
+                                    selected = false,
+                                    onClick = { onSendChatMessage(prompt) },
+                                )
+                            }
+                        }
+
+                        if (planner.chatMessages.isNotEmpty()) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                planner.chatMessages.takeLast(6).forEach { msg ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = if (msg.isUser) Arrangement.End else Arrangement.Start,
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = if (msg.isUser) {
+                                                MaterialTheme.colorScheme.primaryContainer
+                                            } else {
+                                                semantic.aiBg
+                                            },
+                                            modifier = Modifier.fillMaxWidth(0.88f),
+                                        ) {
+                                            Text(
+                                                text = msg.text,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = if (msg.isUser) {
+                                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                                } else {
+                                                    semantic.aiFg
+                                                },
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            OutlinedTextField(
+                                value = chatInput,
+                                onValueChange = { chatInput = it },
+                                placeholder = { Text("যেমন: আজ শুধু ২টি বই পড়তে চাই...") },
+                                singleLine = true,
+                                enabled = !planner.isPlanning,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                                keyboardActions = KeyboardActions(
+                                    onSend = {
+                                        val msg = chatInput.trim()
+                                        if (msg.isNotEmpty()) {
+                                            chatInput = ""
+                                            onSendChatMessage(msg)
+                                        }
+                                    }
+                                ),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("daily_planner_chat_input"),
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(CircleShape)
+                                    .clickable(enabled = !planner.isPlanning && chatInput.isNotBlank()) {
+                                        val msg = chatInput.trim()
+                                        if (msg.isNotEmpty()) {
+                                            chatInput = ""
+                                            onSendChatMessage(msg)
+                                        }
+                                    }
+                                    .testTag("daily_planner_chat_send_button"),
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.Send,
+                                        contentDescription = "পাঠান",
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = planner.isPlanning,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(180)),
+            modifier = Modifier
+                .matchParentSize()
+                .clip(RoundedCornerShape(22.dp))
+                .testTag("daily_target_in_card_loading"),
+        ) {
+            DailyTargetCardLoadingScreen(statusText = planner.planningStatusBn)
+        }
+    }
+}
+
+@Composable
+private fun DailyTargetCardLoadingScreen(statusText: String) {
+    val transition = rememberInfiniteTransition(label = "daily_card_loading")
+    val pulse by transition.animateFloat(
+        initialValue = 0.92f,
+        targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 750),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "pulse_scale",
+    )
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.90f),
+                    ),
+                )
+            )
+            .clickable(enabled = false) {}
+            .padding(24.dp),
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(64.dp),
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(60.dp),
+                    strokeWidth = 3.5.dp,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Icon(
+                    imageVector = Icons.Filled.AutoAwesome,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .size(26.dp)
+                        .scale(pulse),
+                )
+            }
+            Text(
+                text = "AI ডেইলি টার্গেট সেট করছে...",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = statusText.ifBlank { "আপনার নির্ধারিত সময় অনুযায়ী আজকের অধ্যায় সাজানো হচ্ছে..." },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}

@@ -1,0 +1,331 @@
+package com.example.domain
+
+import com.example.data.local.ChapterEntity
+import com.example.data.local.SubjectEntity
+import com.example.data.local.SyllabusTopicEntity
+
+enum class ThemeMode(val labelBn: String) {
+    SYSTEM("সিস্টেম"),
+    LIGHT("লাইট"),
+    DARK("ডার্ক"),
+}
+
+enum class ThemeColorPreset(val labelBn: String) {
+    DYNAMIC("ডাইনামিক"),
+    INDIGO("ইন্ডিগো"),
+    EMERALD("এমেরাল্ড"),
+    PURPLE("পার্পল"),
+    TEAL("টিল"),
+    AMBER("অ্যাম্বার"),
+}
+
+enum class UiLightingPreset(
+    val labelBn: String,
+    val subtitleBn: String,
+) {
+    CLASSIC("ক্লাসিক ক্লিন", "স্ট্যান্ডার্ড পরিচ্ছন্ন লুক"),
+    FROST_STUDIO("ফ্রস্ট স্টুডিও", "নরম গ্লাস ও থিম-ম্যাচড গ্লো"),
+    AURORA_GLOW("অরোরা গ্লো", "বহুবর্ণের অ্যাম্বিয়েন্ট লাইটিং"),
+    NEON_CYBER("নিয়ন সাইবার", "উজ্জ্বল সাইবার এজ গ্লো ও স্পটলাইট"),
+    SUNSET_AMBER("ওয়ার্ম সানসেট", "উষ্ণ সোনালি আভা ও গ্লাস কার্ড"),
+    CUSTOM("কাস্টম", "আপনার নিজের সাজানো সেটিংস"),
+}
+
+enum class UiLightingPalette(val labelBn: String) {
+    AUTO_THEME("থিম অনুযায়ী"),
+    AURORA("অরোরা"),
+    CYBER_NEON("সাইবার নিয়ন"),
+    SUNSET_GOLD("সানসেট গোল্ড"),
+    COSMIC_VIOLET("কসমিক ভায়োলেট"),
+}
+
+data class UiEffectSettings(
+    val preset: UiLightingPreset = UiLightingPreset.FROST_STUDIO,
+    val palette: UiLightingPalette = UiLightingPalette.AUTO_THEME,
+    val edgeGlowEnabled: Boolean = true,
+    val gradientLightingEnabled: Boolean = true,
+    val glassmorphismEnabled: Boolean = true,
+    val glassBlurLevel: Float = 0.55f,
+    val glowIntensity: Float = 0.60f,
+    val animationSpeed: Float = 1.0f,
+    val touchSpotlightEnabled: Boolean = true,
+) {
+    companion object {
+        fun forPreset(preset: UiLightingPreset): UiEffectSettings = when (preset) {
+            UiLightingPreset.CLASSIC -> UiEffectSettings(
+                preset = UiLightingPreset.CLASSIC,
+                palette = UiLightingPalette.AUTO_THEME,
+                edgeGlowEnabled = false,
+                gradientLightingEnabled = false,
+                glassmorphismEnabled = false,
+                glassBlurLevel = 0.0f,
+                glowIntensity = 0.35f,
+                animationSpeed = 1.0f,
+                touchSpotlightEnabled = false,
+            )
+            UiLightingPreset.FROST_STUDIO -> UiEffectSettings(
+                preset = UiLightingPreset.FROST_STUDIO,
+                palette = UiLightingPalette.AUTO_THEME,
+                edgeGlowEnabled = true,
+                gradientLightingEnabled = true,
+                glassmorphismEnabled = true,
+                glassBlurLevel = 0.55f,
+                glowIntensity = 0.60f,
+                animationSpeed = 1.0f,
+                touchSpotlightEnabled = true,
+            )
+            UiLightingPreset.AURORA_GLOW -> UiEffectSettings(
+                preset = UiLightingPreset.AURORA_GLOW,
+                palette = UiLightingPalette.AURORA,
+                edgeGlowEnabled = true,
+                gradientLightingEnabled = true,
+                glassmorphismEnabled = true,
+                glassBlurLevel = 0.72f,
+                glowIntensity = 0.78f,
+                animationSpeed = 1.25f,
+                touchSpotlightEnabled = true,
+            )
+            UiLightingPreset.NEON_CYBER -> UiEffectSettings(
+                preset = UiLightingPreset.NEON_CYBER,
+                palette = UiLightingPalette.CYBER_NEON,
+                edgeGlowEnabled = true,
+                gradientLightingEnabled = true,
+                glassmorphismEnabled = true,
+                glassBlurLevel = 0.80f,
+                glowIntensity = 0.92f,
+                animationSpeed = 1.65f,
+                touchSpotlightEnabled = true,
+            )
+            UiLightingPreset.SUNSET_AMBER -> UiEffectSettings(
+                preset = UiLightingPreset.SUNSET_AMBER,
+                palette = UiLightingPalette.SUNSET_GOLD,
+                edgeGlowEnabled = true,
+                gradientLightingEnabled = true,
+                glassmorphismEnabled = true,
+                glassBlurLevel = 0.62f,
+                glowIntensity = 0.70f,
+                animationSpeed = 0.85f,
+                touchSpotlightEnabled = true,
+            )
+            UiLightingPreset.CUSTOM -> UiEffectSettings(preset = UiLightingPreset.CUSTOM)
+        }
+    }
+}
+
+enum class DailyIntensity(
+    val labelBn: String,
+    val chapterQuota: Int,
+    val topicQuota: Int,
+    val descriptionBn: String,
+) {
+    LIGHT("হালকা লক্ষ্য", 1, 2, "দিনে ১টি অধ্যায় বা ২টি মূল টপিক"),
+    BALANCED("স্বাভাবিক লক্ষ্য", 2, 4, "দিনে ২টি অধ্যায় বা ৪টি মূল টপিক"),
+    INTENSIVE("নিবিড় প্রস্তুতি", 3, 6, "দিনে ৩টি অধ্যায় বা ৬টি মূল টপিক"),
+}
+
+enum class VerificationStatus {
+    USER_VERIFIED,
+    STARTER_UNVERIFIED,
+    AI_APPROVED,
+}
+
+enum class ChapterPriority(val labelBn: String) {
+    NORMAL("সাধারণ"),
+    IMPORTANT("গুরুত্বপূর্ণ"),
+    BOARD_FOCUS("বোর্ড ফোকাস"),
+}
+
+enum class QuestionType {
+    MCQ,
+    CQ,
+}
+
+enum class FocusProblemType(val labelBn: String) {
+    PARTIAL_CHAPTER("চলমান অসমাপ্ত অধ্যায়"),
+    BOOKMARKED_PRIORITY("গুরুত্বপূর্ণ / বুকমার্ক"),
+    NO_TOPICS("টপিক যোগ বাকি"),
+    UNVERIFIED_SYLLABUS("সিলেবাস যাচাই বাকি"),
+}
+
+data class SubjectWithStats(
+    val subject: SubjectEntity,
+    val totalChapters: Int,
+    val completedChapters: Int,
+    val totalTopics: Int,
+    val completedTopics: Int,
+    val bookmarkedChapters: Int,
+    val notesCount: Int,
+    val verifiedChapters: Int,
+    val progressFraction: Float,
+    val progressPercent: Int,
+)
+
+data class ChapterWithDetails(
+    val chapter: ChapterEntity,
+    val subject: SubjectEntity,
+    val topics: List<SyllabusTopicEntity>,
+    val completedTopicCount: Int,
+    val totalTopicCount: Int,
+)
+
+data class FocusProblemItem(
+    val id: String,
+    val type: FocusProblemType,
+    val subjectId: Long,
+    val subjectNameBn: String,
+    val paperLabel: String,
+    val chapterId: Long,
+    val chapterNumber: Int,
+    val chapterTitleBn: String,
+    val detailBn: String,
+)
+
+data class DailyRecommendationItem(
+    val subjectId: Long,
+    val subjectNameBn: String,
+    val paperLabel: String,
+    val chapterId: Long,
+    val chapterNumber: Int,
+    val chapterTitleBn: String,
+    val pendingTopicTitles: List<String>,
+    val reasonBn: String,
+    val isBookmarked: Boolean,
+    val priorityLevel: ChapterPriority,
+    val allocatedMinutes: Int? = null,
+)
+
+data class DailyStudyGuidance(
+    val intensity: DailyIntensity,
+    val targetDays: Int?,
+    val headlineBn: String,
+    val summaryBn: String,
+    val dailyPaceNoteBn: String,
+    val recommendedChapterCount: Int,
+    val recommendedTopicCount: Int,
+    val recommendations: List<DailyRecommendationItem>,
+    val isAllCompleted: Boolean,
+    val isAiPlanned: Boolean = false,
+    val plannedMinutes: Int? = null,
+)
+
+data class AiPlannedChapterItem(
+    val chapterId: Long,
+    val allocatedMinutes: Int,
+    val reasonBn: String,
+    val topicTitles: List<String>,
+)
+
+data class AiDailyTargetPlan(
+    val dateKey: String,
+    val dailyMinutes: Int,
+    val headlineBn: String,
+    val summaryBn: String,
+    val paceNoteBn: String,
+    val plannedChapters: List<AiPlannedChapterItem>,
+    val isFromChat: Boolean = false,
+)
+
+data class DailyPlannerChatMessage(
+    val id: String,
+    val isUser: Boolean,
+    val text: String,
+    val timestampMs: Long = System.currentTimeMillis(),
+)
+
+data class DailyTargetPlannerUiState(
+    val isPlanning: Boolean = false,
+    val planningStatusBn: String = "",
+    val errorMessage: String? = null,
+    val activePlan: AiDailyTargetPlan? = null,
+    val chatMessages: List<DailyPlannerChatMessage> = emptyList(),
+)
+
+data class SyllabusDraftItem(
+    val id: String,
+    val titleBn: String,
+    val subtopicsText: String,
+    val isSelected: Boolean = true,
+    val isFromAi: Boolean = true,
+)
+
+data class ChapterDraftItem(
+    val id: String,
+    val chapterNumber: Int,
+    val titleBn: String,
+    val summaryBn: String,
+    val isSelected: Boolean = true,
+)
+
+data class FlashcardDraftItem(
+    val id: String,
+    val frontText: String,
+    val backText: String,
+    val isSelected: Boolean = true,
+)
+
+data class PracticeQuestionDraftItem(
+    val id: String,
+    val questionType: QuestionType,
+    val promptText: String,
+    val optionA: String,
+    val optionB: String,
+    val optionC: String,
+    val optionD: String,
+    val correctAnswer: String,
+    val explanationText: String,
+    val isSelected: Boolean = true,
+)
+
+data class StreakDayUi(
+    val dateKey: String,
+    val dayShortBn: String,
+    val isActive: Boolean,
+    val isToday: Boolean,
+    val activityCount: Int,
+)
+
+data class StudyStreakSummary(
+    val currentStreakDays: Int,
+    val activeThisWeekCount: Int,
+    val weekDays: List<StreakDayUi>,
+)
+
+data class StudySummaryStats(
+    val totalSubjects: Int,
+    val totalChapters: Int,
+    val completedChapters: Int,
+    val totalTopics: Int,
+    val completedTopics: Int,
+    val verifiedItemsCount: Int,
+    val unverifiedItemsCount: Int,
+    val savedNotesCount: Int,
+    val bookmarkedCount: Int,
+    val overallProgressFraction: Float,
+    val overallPercent: Int,
+)
+
+data class AuthUserSummary(
+    val uid: String,
+    val displayName: String?,
+    val email: String?,
+    val photoUrl: String?,
+)
+
+data class AiModeStatus(
+    val preferOfflineMode: Boolean,
+    val isSignedIn: Boolean,
+    val isAiActive: Boolean,
+    val activeProviderLabel: String,
+)
+
+sealed interface AiTaskState<out T> {
+    data object Idle : AiTaskState<Nothing>
+    data object Loading : AiTaskState<Nothing>
+    data class Success<T>(val data: T) : AiTaskState<T>
+    data class Error(val message: String) : AiTaskState<Nothing>
+}
+
+data class ScopedAiState<T>(
+    val targetId: Long,
+    val state: AiTaskState<T>,
+)

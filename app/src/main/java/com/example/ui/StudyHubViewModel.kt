@@ -1,0 +1,1851 @@
+package com.example.ui
+
+import android.app.Application
+import android.content.Context
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.ai.StudyHubAiRepository
+import com.example.data.auth.GoogleAuthManager
+import com.example.data.local.AiResponseCacheStore
+import com.example.data.local.BackupExportManager
+import com.example.data.local.ChapterEntity
+import com.example.data.local.FlashcardEntity
+import com.example.data.local.GuidanceEngine
+import com.example.data.local.PracticeQuestionEntity
+import com.example.data.local.StudyActivityDayEntity
+import com.example.data.local.StudyDatabase
+import com.example.data.local.StudyPreferencesData
+import com.example.data.local.StudyPreferencesStore
+import com.example.data.local.SubjectEntity
+import com.example.data.local.SyllabusTopicEntity
+import com.example.domain.AiDailyTargetPlan
+import com.example.domain.AiModeStatus
+import com.example.domain.AiTaskState
+import com.example.domain.AuthUserSummary
+import com.example.domain.ChapterDraftItem
+import com.example.domain.ChapterPriority
+import com.example.domain.ChapterWithDetails
+import com.example.domain.DailyIntensity
+import com.example.domain.DailyPlannerChatMessage
+import com.example.domain.DailyRecommendationItem
+import com.example.domain.DailyStudyGuidance
+import com.example.domain.DailyTargetPlannerUiState
+import com.example.domain.FlashcardDraftItem
+import com.example.domain.FocusProblemItem
+import com.example.domain.PracticeQuestionDraftItem
+import com.example.domain.QuestionType
+import com.example.domain.ScopedAiState
+import com.example.domain.StudyStreakSummary
+import com.example.domain.StudySummaryStats
+import com.example.domain.SubjectWithStats
+import com.example.domain.SyllabusDraftItem
+import com.example.domain.ThemeColorPreset
+import com.example.domain.ThemeMode
+import com.example.domain.UiLightingPalette
+import com.example.domain.UiLightingPreset
+import com.example.domain.VerificationStatus
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+
+data class StudyHubUiState(
+    val isSeeded: Boolean = false,
+    val preferences: StudyPreferencesData = StudyPreferencesData(),
+    val authUser: AuthUserSummary? = null,
+    val authLoading: Boolean = true,
+    val authActionBusy: Boolean = false,
+    val authError: String? = null,
+    val cachedAiCount: Int = 0,
+    val aiModeStatus: AiModeStatus = AiModeStatus(
+        preferOfflineMode = false,
+        isSignedIn = false,
+        isAiActive = false,
+        activeProviderLabel = "Google সাইন-ইন প্রয়োজন",
+    ),
+    val subjects: List<SubjectEntity> = emptyList(),
+    val chapters: List<ChapterEntity> = emptyList(),
+    val topics: List<SyllabusTopicEntity> = emptyList(),
+    val flashcards: List<FlashcardEntity> = emptyList(),
+    val practiceQuestions: List<PracticeQuestionEntity> = emptyList(),
+    val activityDays: List<StudyActivityDayEntity> = emptyList(),
+    val subjectsWithStats: List<SubjectWithStats> = emptyList(),
+    val summaryStats: StudySummaryStats = StudySummaryStats(
+        totalSubjects = 0,
+        totalChapters = 0,
+        completedChapters = 0,
+        totalTopics = 0,
+        completedTopics = 0,
+        verifiedItemsCount = 0,
+        unverifiedItemsCount = 0,
+        savedNotesCount = 0,
+        bookmarkedCount = 0,
+        overallProgressFraction = 0f,
+        overallPercent = 0,
+    ),
+    val dailyStudyGuidance: DailyStudyGuidance = GuidanceEngine.computeDailyGuidance(
+        subjects = emptyList(),
+        chapters = emptyList(),
+        topics = emptyList(),
+        intensity = DailyIntensity.BALANCED,
+        targetDays = null,
+    ),
+    val focusProblems: List<FocusProblemItem> = emptyList(),
+    val studyStreakSummary: StudyStreakSummary = GuidanceEngine.computeStudyStreak(emptyList()),
+    val backupFeedbackState: AiTaskState<String> = AiTaskState.Idle,
+    val aiPingState: AiTaskState<String> = AiTaskState.Idle,
+    val dailyAiInsightState: AiTaskState<String> = AiTaskState.Idle,
+    val chapterAiDraftState: ScopedAiState<String> = ScopedAiState(-1L, AiTaskState.Idle),
+    val syllabusAiDraftState: ScopedAiState<List<SyllabusDraftItem>> = ScopedAiState(-1L, AiTaskState.Idle),
+    val chapterSuggestionState: ScopedAiState<List<ChapterDraftItem>> = ScopedAiState(-1L, AiTaskState.Idle),
+    val flashcardDraftState: ScopedAiState<List<FlashcardDraftItem>> = ScopedAiState(-1L, AiTaskState.Idle),
+    val practiceDraftState: ScopedAiState<List<PracticeQuestionDraftItem>> = ScopedAiState(-1L, AiTaskState.Idle),
+    val liveAiQuizState: AiTaskState<List<PracticeQuestionDraftItem>> = AiTaskState.Idle,
+    val savedLiveDraftIds: Set<String> = emptySet(),
+    val quizAnalysisState: AiTaskState<String> = AiTaskState.Idle,
+    val dailyTargetPlanner: DailyTargetPlannerUiState = DailyTargetPlannerUiState(),
+    val isRefreshingApp: Boolean = false,
+)
+
+class StudyHubViewModel(application: Application) : AndroidViewModel(application) {
+    private val dao = StudyDatabase.getInstance(application).studyDao()
+    private val prefsStore = StudyPreferencesStore(application)
+    private val cacheStore = AiResponseCacheStore(application)
+    private val aiRepository = StudyHubAiRepository(cacheStore)
+    private val authManager = GoogleAuthManager(application)
+
+    private val isSeeded = MutableStateFlow(false)
+    private val authUserFlow = MutableStateFlow<AuthUserSummary?>(null)
+    private val authLoading = MutableStateFlow(true)
+    private val authActionBusy = MutableStateFlow(false)
+    private val authError = MutableStateFlow<String?>(null)
+    private val cachedAiCount = MutableStateFlow(0)
+    private val backupFeedbackState = MutableStateFlow<AiTaskState<String>>(AiTaskState.Idle)
+    private val aiPingState = MutableStateFlow<AiTaskState<String>>(AiTaskState.Idle)
+    private val dailyAiInsightState = MutableStateFlow<AiTaskState<String>>(AiTaskState.Idle)
+    private val chapterAiDraftState = MutableStateFlow(ScopedAiState<String>(-1L, AiTaskState.Idle))
+    private val syllabusAiDraftState = MutableStateFlow(ScopedAiState<List<SyllabusDraftItem>>(-1L, AiTaskState.Idle))
+    private val chapterSuggestionState = MutableStateFlow(ScopedAiState<List<ChapterDraftItem>>(-1L, AiTaskState.Idle))
+    private val flashcardDraftState = MutableStateFlow(ScopedAiState<List<FlashcardDraftItem>>(-1L, AiTaskState.Idle))
+    private val practiceDraftState = MutableStateFlow(ScopedAiState<List<PracticeQuestionDraftItem>>(-1L, AiTaskState.Idle))
+    private val quizAiSessionState = MutableStateFlow(QuizAiSessionSnapshot())
+    private val dailyTargetPlannerState = MutableStateFlow(DailyTargetPlannerUiState())
+    private val isRefreshingApp = MutableStateFlow(false)
+
+    private data class QuizAiSessionSnapshot(
+        val liveQuiz: AiTaskState<List<PracticeQuestionDraftItem>> = AiTaskState.Idle,
+        val savedIds: Set<String> = emptySet(),
+        val analysis: AiTaskState<String> = AiTaskState.Idle,
+    )
+
+    private var activeChapterDraftTargetId: Long = -1L
+    private var activeSyllabusDraftTargetId: Long = -1L
+    private var activeChapterSuggestionTargetId: Long = -1L
+    private var activeFlashcardDraftTargetId: Long = -1L
+    private var activePracticeDraftTargetId: Long = -1L
+
+    private var pingJob: Job? = null
+    private var dailyInsightJob: Job? = null
+    private var dailyPlannerJob: Job? = null
+    private var chapterDraftJob: Job? = null
+    private var syllabusDraftJob: Job? = null
+    private var chapterSuggestionJob: Job? = null
+    private var flashcardDraftJob: Job? = null
+    private var practiceDraftJob: Job? = null
+    private var liveQuizJob: Job? = null
+    private var quizAnalysisJob: Job? = null
+
+    private data class CoreDbSnapshot(
+        val subjects: List<SubjectEntity>,
+        val chapters: List<ChapterEntity>,
+        val topics: List<SyllabusTopicEntity>,
+        val flashcards: List<FlashcardEntity>,
+        val practiceQuestions: List<PracticeQuestionEntity>,
+        val activityDays: List<StudyActivityDayEntity>,
+    )
+
+    private data class AuthStatusSnapshot(
+        val user: AuthUserSummary?,
+        val loading: Boolean,
+        val busy: Boolean,
+        val error: String?,
+        val cachedCount: Int,
+        val prefs: StudyPreferencesData,
+        val seeded: Boolean,
+    )
+
+    private data class AiAndFeedbackSnapshot(
+        val backup: AiTaskState<String>,
+        val ping: AiTaskState<String>,
+        val dailyInsight: AiTaskState<String>,
+        val chapterDraft: ScopedAiState<String>,
+        val syllabusDraft: ScopedAiState<List<SyllabusDraftItem>>,
+        val chapterSug: ScopedAiState<List<ChapterDraftItem>>,
+        val flashcardDraft: ScopedAiState<List<FlashcardDraftItem>>,
+        val practiceDraft: ScopedAiState<List<PracticeQuestionDraftItem>>,
+        val refreshing: Boolean,
+    )
+
+    private val coreDbFlow = combine(
+        dao.observeSubjects(),
+        dao.observeChapters(),
+        dao.observeTopics(),
+        dao.observeFlashcards(),
+        dao.observePracticeQuestions(),
+        dao.observeActivityDays(),
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        CoreDbSnapshot(
+            subjects = values[0] as List<SubjectEntity>,
+            chapters = values[1] as List<ChapterEntity>,
+            topics = values[2] as List<SyllabusTopicEntity>,
+            flashcards = values[3] as List<FlashcardEntity>,
+            practiceQuestions = values[4] as List<PracticeQuestionEntity>,
+            activityDays = values[5] as List<StudyActivityDayEntity>,
+        )
+    }
+
+    private val authStatusFlow = combine(
+        authUserFlow,
+        authLoading,
+        authActionBusy,
+        authError,
+        cachedAiCount,
+        prefsStore.preferencesFlow,
+        isSeeded,
+    ) { values ->
+        AuthStatusSnapshot(
+            user = values[0] as AuthUserSummary?,
+            loading = values[1] as Boolean,
+            busy = values[2] as Boolean,
+            error = values[3] as String?,
+            cachedCount = values[4] as Int,
+            prefs = values[5] as StudyPreferencesData,
+            seeded = values[6] as Boolean,
+        )
+    }
+
+    private val aiAndFeedbackFlow = combine(
+        backupFeedbackState,
+        aiPingState,
+        dailyAiInsightState,
+        chapterAiDraftState,
+        syllabusAiDraftState,
+        chapterSuggestionState,
+        flashcardDraftState,
+        practiceDraftState,
+        isRefreshingApp,
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        AiAndFeedbackSnapshot(
+            backup = values[0] as AiTaskState<String>,
+            ping = values[1] as AiTaskState<String>,
+            dailyInsight = values[2] as AiTaskState<String>,
+            chapterDraft = values[3] as ScopedAiState<String>,
+            syllabusDraft = values[4] as ScopedAiState<List<SyllabusDraftItem>>,
+            chapterSug = values[5] as ScopedAiState<List<ChapterDraftItem>>,
+            flashcardDraft = values[6] as ScopedAiState<List<FlashcardDraftItem>>,
+            practiceDraft = values[7] as ScopedAiState<List<PracticeQuestionDraftItem>>,
+            refreshing = values[8] as Boolean,
+        )
+    }
+
+    val uiState: StateFlow<StudyHubUiState> = combine(
+        coreDbFlow,
+        authStatusFlow,
+        aiAndFeedbackFlow,
+        quizAiSessionState,
+        dailyTargetPlannerState,
+    ) { dbSnap, authSnap, aiSnap, quizAiSnap, plannerSnap ->
+        val subjects = dbSnap.subjects
+        val chapters = dbSnap.chapters
+        val topics = dbSnap.topics
+        val flashcards = dbSnap.flashcards
+        val practiceQuestions = dbSnap.practiceQuestions
+        val activityDays = dbSnap.activityDays
+
+        val chaptersBySubject = chapters.groupBy { it.subjectId }
+        val topicsByChapter = topics.groupBy { it.chapterId }
+
+        val subjectsWithStats = subjects.map { subject ->
+            val subChapters = chaptersBySubject[subject.id].orEmpty()
+            val subTopics = subChapters.flatMap { topicsByChapter[it.id].orEmpty() }
+            val completedChapters = subChapters.count { it.isCompleted }
+            val completedTopics = subTopics.count { it.isCompleted }
+            val fraction = when {
+                subTopics.isNotEmpty() -> completedTopics.toFloat() / subTopics.size.toFloat()
+                subChapters.isNotEmpty() -> completedChapters.toFloat() / subChapters.size.toFloat()
+                else -> 0f
+            }
+            SubjectWithStats(
+                subject = subject,
+                totalChapters = subChapters.size,
+                completedChapters = completedChapters,
+                totalTopics = subTopics.size,
+                completedTopics = completedTopics,
+                bookmarkedChapters = subChapters.count { it.isBookmarked },
+                notesCount = subChapters.count { it.noteText.isNotBlank() },
+                verifiedChapters = subChapters.count { it.verificationStatus == VerificationStatus.USER_VERIFIED },
+                progressFraction = fraction,
+                progressPercent = (fraction * 100f).roundToInt().coerceIn(0, 100),
+            )
+        }
+
+        val completedChCount = chapters.count { it.isCompleted }
+        val completedTopCount = topics.count { it.isCompleted }
+        val overallFraction = when {
+            topics.isNotEmpty() -> completedTopCount.toFloat() / topics.size.toFloat()
+            chapters.isNotEmpty() -> completedChCount.toFloat() / chapters.size.toFloat()
+            else -> 0f
+        }
+
+        val summaryStats = StudySummaryStats(
+            totalSubjects = subjects.size,
+            totalChapters = chapters.size,
+            completedChapters = completedChCount,
+            totalTopics = topics.size,
+            completedTopics = completedTopCount,
+            verifiedItemsCount =
+                chapters.count { it.verificationStatus == VerificationStatus.USER_VERIFIED } +
+                    topics.count { it.verificationStatus == VerificationStatus.USER_VERIFIED },
+            unverifiedItemsCount =
+                chapters.count { it.verificationStatus != VerificationStatus.USER_VERIFIED } +
+                    topics.count { it.verificationStatus != VerificationStatus.USER_VERIFIED },
+            savedNotesCount = chapters.count { it.noteText.isNotBlank() },
+            bookmarkedCount =
+                chapters.count { it.isBookmarked } +
+                    topics.count { it.isBookmarked } +
+                    practiceQuestions.count { it.isBookmarked },
+            overallProgressFraction = overallFraction,
+            overallPercent = (overallFraction * 100f).roundToInt().coerceIn(0, 100),
+        )
+
+        val isSignedIn = authSnap.user != null
+        val isAiActive = !authSnap.prefs.preferOfflineMode && isSignedIn
+        val providerLabel = when {
+            authSnap.prefs.preferOfflineMode -> "অফলাইন মোড"
+            !isSignedIn -> "Google সাইন-ইন প্রয়োজন"
+            else -> "Google Gemini AI সক্রিয়"
+        }
+
+        val todayKey = GuidanceEngine.todayDateKey()
+        val activeAiPlan = plannerSnap.activePlan?.takeIf { it.dateKey == todayKey }
+        val subjectsById = subjects.associateBy { it.id }
+        val chaptersById = chapters.associateBy { it.id }
+        val topicsByChapterId = topics.groupBy { it.chapterId }
+
+        val aiPlannedRecommendations = if (activeAiPlan != null) {
+            activeAiPlan.plannedChapters.mapNotNull { planned ->
+                val ch = chaptersById[planned.chapterId] ?: return@mapNotNull null
+                if (ch.isCompleted) return@mapNotNull null
+                val sub = subjectsById[ch.subjectId] ?: return@mapNotNull null
+                val pendingTopics = topicsByChapterId[ch.id].orEmpty()
+                    .filter { !it.isCompleted }
+                    .map { it.titleBn }
+                val chosenTopics = planned.topicTitles.ifEmpty { pendingTopics.take(3) }
+                DailyRecommendationItem(
+                    subjectId = sub.id,
+                    subjectNameBn = sub.nameBn,
+                    paperLabel = sub.paperLabel,
+                    chapterId = ch.id,
+                    chapterNumber = ch.chapterNumber,
+                    chapterTitleBn = ch.titleBn,
+                    pendingTopicTitles = chosenTopics,
+                    reasonBn = planned.reasonBn,
+                    isBookmarked = ch.isBookmarked,
+                    priorityLevel = ch.priorityLevel,
+                    allocatedMinutes = planned.allocatedMinutes,
+                )
+            }
+        } else {
+            emptyList()
+        }
+
+        val computedDailyGuidance = if (activeAiPlan != null && aiPlannedRecommendations.isNotEmpty()) {
+            DailyStudyGuidance(
+                intensity = authSnap.prefs.dailyIntensity,
+                targetDays = authSnap.prefs.targetDays,
+                headlineBn = activeAiPlan.headlineBn,
+                summaryBn = activeAiPlan.summaryBn,
+                dailyPaceNoteBn = activeAiPlan.paceNoteBn,
+                recommendedChapterCount = aiPlannedRecommendations.size,
+                recommendedTopicCount = aiPlannedRecommendations.sumOf { it.pendingTopicTitles.size },
+                recommendations = aiPlannedRecommendations,
+                isAllCompleted = false,
+                isAiPlanned = true,
+                plannedMinutes = activeAiPlan.dailyMinutes,
+            )
+        } else {
+            GuidanceEngine.computeDailyGuidance(
+                subjects = subjects,
+                chapters = chapters,
+                topics = topics,
+                intensity = authSnap.prefs.dailyIntensity,
+                targetDays = authSnap.prefs.targetDays,
+            ).copy(plannedMinutes = authSnap.prefs.dailyStudyMinutes)
+        }
+
+        StudyHubUiState(
+            isSeeded = authSnap.seeded,
+            preferences = authSnap.prefs,
+            authUser = authSnap.user,
+            authLoading = authSnap.loading,
+            authActionBusy = authSnap.busy,
+            authError = authSnap.error,
+            cachedAiCount = authSnap.cachedCount,
+            aiModeStatus = AiModeStatus(
+                preferOfflineMode = authSnap.prefs.preferOfflineMode,
+                isSignedIn = isSignedIn,
+                isAiActive = isAiActive,
+                activeProviderLabel = providerLabel,
+            ),
+            subjects = subjects,
+            chapters = chapters,
+            topics = topics,
+            flashcards = flashcards,
+            practiceQuestions = practiceQuestions,
+            activityDays = activityDays,
+            subjectsWithStats = subjectsWithStats,
+            summaryStats = summaryStats,
+            dailyStudyGuidance = computedDailyGuidance,
+            focusProblems = GuidanceEngine.computeFocusProblems(subjects, chapters, topics),
+            studyStreakSummary = GuidanceEngine.computeStudyStreak(activityDays),
+            backupFeedbackState = aiSnap.backup,
+            aiPingState = aiSnap.ping,
+            dailyAiInsightState = aiSnap.dailyInsight,
+            chapterAiDraftState = aiSnap.chapterDraft,
+            syllabusAiDraftState = aiSnap.syllabusDraft,
+            chapterSuggestionState = aiSnap.chapterSug,
+            flashcardDraftState = aiSnap.flashcardDraft,
+            practiceDraftState = aiSnap.practiceDraft,
+            liveAiQuizState = quizAiSnap.liveQuiz,
+            savedLiveDraftIds = quizAiSnap.savedIds,
+            quizAnalysisState = quizAiSnap.analysis,
+            dailyTargetPlanner = plannerSnap,
+            isRefreshingApp = aiSnap.refreshing,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = StudyHubUiState(),
+    )
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.seedStarterCurriculum()
+            isSeeded.value = true
+        }
+
+        viewModelScope.launch {
+            authManager.observeAuthUser().collect { user ->
+                authUserFlow.value = user
+                authLoading.value = false
+                cachedAiCount.value = if (user != null) {
+                    aiRepository.countCacheForUser(user.uid)
+                } else {
+                    0
+                }
+                if (user != null && dailyTargetPlannerState.value.activePlan == null) {
+                    val savedPlan = aiRepository.loadActiveDailyPlan(
+                        uidScope = user.uid,
+                        todayDateKey = GuidanceEngine.todayDateKey(),
+                    )
+                    if (savedPlan != null) {
+                        dailyTargetPlannerState.value = dailyTargetPlannerState.value.copy(
+                            activePlan = savedPlan,
+                        )
+                    }
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            authManager.attemptAutoSignIn()
+            authLoading.value = false
+        }
+    }
+
+    // Lookup helpers
+    fun getSubjectById(subjectId: Long): SubjectEntity? =
+        uiState.value.subjects.firstOrNull { it.id == subjectId }
+
+    fun getChaptersForSubject(subjectId: Long): List<ChapterEntity> =
+        uiState.value.chapters
+            .filter { it.subjectId == subjectId }
+            .sortedWith(compareBy<ChapterEntity> { it.orderIndex }.thenBy { it.chapterNumber })
+
+    fun getChapterDetails(chapterId: Long): ChapterWithDetails? {
+        val state = uiState.value
+        val chapter = state.chapters.firstOrNull { it.id == chapterId } ?: return null
+        val subject = state.subjects.firstOrNull { it.id == chapter.subjectId } ?: return null
+        val chTopics = state.topics
+            .filter { it.chapterId == chapterId }
+            .sortedWith(compareBy<SyllabusTopicEntity> { it.orderIndex }.thenBy { it.id })
+        return ChapterWithDetails(
+            chapter = chapter,
+            subject = subject,
+            topics = chTopics,
+            completedTopicCount = chTopics.count { it.isCompleted },
+            totalTopicCount = chTopics.size,
+        )
+    }
+
+    fun getFlashcardsForChapter(chapterId: Long): List<FlashcardEntity> =
+        uiState.value.flashcards.filter { it.chapterId == chapterId }
+
+    fun getPracticeQuestionsForChapter(chapterId: Long): List<PracticeQuestionEntity> =
+        uiState.value.practiceQuestions.filter { it.chapterId == chapterId }
+
+    // Theme & Preferences
+    fun cycleThemeMode() {
+        val next = when (uiState.value.preferences.themeMode) {
+            ThemeMode.SYSTEM -> ThemeMode.LIGHT
+            ThemeMode.LIGHT -> ThemeMode.DARK
+            ThemeMode.DARK -> ThemeMode.SYSTEM
+        }
+        setThemeMode(next)
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch { prefsStore.setThemeMode(mode) }
+    }
+
+    fun setThemeColorPreset(preset: ThemeColorPreset) {
+        viewModelScope.launch { prefsStore.setThemeColorPreset(preset) }
+    }
+
+    fun applyUiLightingPreset(preset: UiLightingPreset) {
+        viewModelScope.launch { prefsStore.applyUiPreset(preset) }
+    }
+
+    fun setUiLightingPalette(palette: UiLightingPalette) {
+        viewModelScope.launch { prefsStore.setUiPalette(palette) }
+    }
+
+    fun setEdgeGlowEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsStore.setEdgeGlowEnabled(enabled) }
+    }
+
+    fun setGradientLightingEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsStore.setGradientLightingEnabled(enabled) }
+    }
+
+    fun setGlassmorphismEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsStore.setGlassmorphismEnabled(enabled) }
+    }
+
+    fun setGlassBlurLevel(level: Float) {
+        viewModelScope.launch { prefsStore.setGlassBlurLevel(level) }
+    }
+
+    fun setGlowIntensity(intensity: Float) {
+        viewModelScope.launch { prefsStore.setGlowIntensity(intensity) }
+    }
+
+    fun setAnimationSpeed(speed: Float) {
+        viewModelScope.launch { prefsStore.setAnimationSpeed(speed) }
+    }
+
+    fun setTouchSpotlightEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsStore.setTouchSpotlightEnabled(enabled) }
+    }
+
+    fun resetUiCustomization() {
+        viewModelScope.launch { prefsStore.resetUiEffects() }
+    }
+
+    fun setDailyIntensity(intensity: DailyIntensity) {
+        viewModelScope.launch {
+            prefsStore.setDailyIntensity(intensity)
+            prefsStore.setTargetDays(null)
+        }
+    }
+
+    fun setTargetDays(days: Int?) {
+        viewModelScope.launch { prefsStore.setTargetDays(days) }
+    }
+
+    fun setOfflineMode(enableOffline: Boolean) {
+        viewModelScope.launch {
+            prefsStore.setPreferOfflineMode(enableOffline)
+            if (enableOffline) {
+                authError.value = null
+            }
+        }
+    }
+
+    fun setOnlineMode(enableOnline: Boolean, activityContext: Context? = null) {
+        if (!enableOnline) {
+            setOfflineMode(true)
+            return
+        }
+        viewModelScope.launch {
+            prefsStore.setPreferOfflineMode(false)
+            if (uiState.value.authUser == null && activityContext != null) {
+                signInWithGoogle(activityContext)
+            }
+        }
+    }
+
+    // Auth
+    fun signInWithGoogle(activityContext: Context) {
+        if (authActionBusy.value) return
+        viewModelScope.launch {
+            authActionBusy.value = true
+            authError.value = null
+            when (val result = authManager.signInWithGoogle(activityContext)) {
+                is GoogleAuthManager.SignInResult.Success -> {
+                    prefsStore.setPreferOfflineMode(false)
+                    cachedAiCount.value = aiRepository.countCacheForUser(result.user.uid)
+                }
+                is GoogleAuthManager.SignInResult.Cancelled -> Unit
+                is GoogleAuthManager.SignInResult.Error -> {
+                    authError.value = result.message
+                }
+            }
+            authActionBusy.value = false
+        }
+    }
+
+    fun signOutAccount() {
+        if (authActionBusy.value) return
+        viewModelScope.launch {
+            authActionBusy.value = true
+            authManager.signOut()
+            authError.value = null
+            dailyAiInsightState.value = AiTaskState.Idle
+            clearChapterAiDraft()
+            clearSyllabusAiDraft()
+            clearChapterSuggestions()
+            clearFlashcardDrafts()
+            clearPracticeDrafts()
+            clearLiveAiQuiz()
+            clearQuizWeaknessAnalysis()
+            dailyPlannerJob?.cancel()
+            dailyTargetPlannerState.value = DailyTargetPlannerUiState()
+            aiPingState.value = AiTaskState.Idle
+            authActionBusy.value = false
+        }
+    }
+
+    fun clearAuthError() {
+        authError.value = null
+    }
+
+    fun clearMyAiCache() {
+        val uid = uiState.value.authUser?.uid ?: return
+        aiRepository.clearCacheForUser(uid)
+        cachedAiCount.value = 0
+        backupFeedbackState.value = AiTaskState.Success("AI ক্যাশ পরিষ্কার করা হয়েছে।")
+    }
+
+    fun refreshApp(showFeedback: Boolean = false) {
+        if (isRefreshingApp.value) return
+        viewModelScope.launch {
+            isRefreshingApp.value = true
+            aiPingState.value = AiTaskState.Idle
+            val uid = uiState.value.authUser?.uid
+            cachedAiCount.value = if (uid != null) aiRepository.countCacheForUser(uid) else 0
+            delay(250)
+            isRefreshingApp.value = false
+            if (showFeedback) {
+                backupFeedbackState.value = AiTaskState.Success(
+                    "অ্যাপ রিফ্রেশ সম্পন্ন হয়েছে (সকল নোট ও অগ্রগতি অক্ষুণ্ণ রয়েছে)।"
+                )
+            }
+        }
+    }
+
+    // Study activity recording
+    private suspend fun recordActivityTodayLocked() {
+        val todayKey = GuidanceEngine.todayDateKey()
+        val existing = dao.getActivityDay(todayKey)
+        dao.upsertActivityDay(
+            StudyActivityDayEntity(
+                dateKey = todayKey,
+                completedCount = (existing?.completedCount ?: 0) + 1,
+                updatedAt = System.currentTimeMillis(),
+            )
+        )
+    }
+
+    fun recordStudyActivityToday() {
+        viewModelScope.launch(Dispatchers.IO) {
+            recordActivityTodayLocked()
+        }
+    }
+
+    // Subject CRUD
+    fun addSubject(nameBn: String, paperLabel: String, category: String, codeLabel: String) {
+        val cleanName = nameBn.trim()
+        if (cleanName.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val nextOrder = (uiState.value.subjects.maxOfOrNull { it.displayOrder } ?: 0) + 1
+            dao.insertSubject(
+                SubjectEntity(
+                    nameBn = cleanName,
+                    paperLabel = paperLabel.ifBlank { "আবশ্যিক" },
+                    category = category.ifBlank { "ব্যবসায় শিক্ষা" },
+                    codeLabel = codeLabel.trim().ifBlank { "কাস্টম" },
+                    displayOrder = nextOrder,
+                    isStarterTemplate = false,
+                )
+            )
+        }
+    }
+
+    fun deleteSubject(subjectId: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.deleteSubjectById(subjectId)
+        }
+    }
+
+    // Chapter CRUD
+    fun addChapter(subjectId: Long, chapterNumber: Int, titleBn: String, summaryBn: String) {
+        val cleanTitle = titleBn.trim()
+        if (cleanTitle.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val existing = dao.getChaptersForSubject(subjectId)
+            val nextOrder = (existing.maxOfOrNull { it.orderIndex } ?: 0) + 1
+            dao.insertChapter(
+                ChapterEntity(
+                    subjectId = subjectId,
+                    chapterNumber = maxOf(1, chapterNumber),
+                    titleBn = cleanTitle,
+                    summaryBn = summaryBn.trim(),
+                    verificationStatus = VerificationStatus.USER_VERIFIED,
+                    orderIndex = nextOrder,
+                    priorityLevel = ChapterPriority.NORMAL,
+                )
+            )
+        }
+    }
+
+    fun toggleChapterCompleted(chapterId: Long, completed: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ch = dao.getChapterById(chapterId) ?: return@launch
+            dao.updateChapter(ch.copy(isCompleted = completed))
+            dao.setTopicsCompletedForChapter(chapterId, completed)
+            if (completed) {
+                recordActivityTodayLocked()
+            }
+        }
+    }
+
+    fun toggleChapterBookmarked(chapterId: Long, bookmarked: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ch = dao.getChapterById(chapterId) ?: return@launch
+            dao.updateChapter(ch.copy(isBookmarked = bookmarked))
+        }
+    }
+
+    fun setChapterPriority(chapterId: Long, priority: ChapterPriority) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ch = dao.getChapterById(chapterId) ?: return@launch
+            dao.updateChapter(ch.copy(priorityLevel = priority))
+        }
+    }
+
+    fun saveChapterNote(chapterId: Long, noteText: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ch = dao.getChapterById(chapterId) ?: return@launch
+            dao.updateChapter(
+                ch.copy(
+                    noteText = noteText,
+                    noteUpdatedAt = System.currentTimeMillis(),
+                )
+            )
+        }
+    }
+
+    fun markChapterVerified(chapterId: Long, verified: Boolean = true) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ch = dao.getChapterById(chapterId) ?: return@launch
+            dao.updateChapter(
+                ch.copy(
+                    verificationStatus = if (verified) {
+                        VerificationStatus.USER_VERIFIED
+                    } else {
+                        VerificationStatus.STARTER_UNVERIFIED
+                    }
+                )
+            )
+        }
+    }
+
+    fun deleteChapter(chapterId: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.deleteChapterById(chapterId)
+        }
+    }
+
+    // Topic CRUD
+    fun addVerifiedTopic(chapterId: Long, titleBn: String, subtopicsText: String) {
+        val cleanTitle = titleBn.trim()
+        if (cleanTitle.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val existing = dao.getTopicsForChapter(chapterId)
+            val nextOrder = (existing.maxOfOrNull { it.orderIndex } ?: 0) + 1
+            dao.insertTopic(
+                SyllabusTopicEntity(
+                    chapterId = chapterId,
+                    titleBn = cleanTitle,
+                    subtopicsText = subtopicsText.trim(),
+                    isCompleted = false,
+                    isBookmarked = false,
+                    verificationStatus = VerificationStatus.USER_VERIFIED,
+                    orderIndex = nextOrder,
+                )
+            )
+            dao.getChapterById(chapterId)?.let { ch ->
+                dao.updateChapter(ch.copy(isCompleted = false))
+            }
+        }
+    }
+
+    fun toggleTopicCompleted(topicId: Long, completed: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val topic = dao.getTopicById(topicId) ?: return@launch
+            dao.updateTopic(topic.copy(isCompleted = completed))
+            val siblings = dao.getTopicsForChapter(topic.chapterId)
+            if (siblings.isNotEmpty()) {
+                val allDone = siblings.all { if (it.id == topicId) completed else it.isCompleted }
+                dao.getChapterById(topic.chapterId)?.let { ch ->
+                    dao.updateChapter(ch.copy(isCompleted = allDone))
+                }
+            }
+            if (completed) {
+                recordActivityTodayLocked()
+            }
+        }
+    }
+
+    fun toggleTopicBookmarked(topicId: Long, bookmarked: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val topic = dao.getTopicById(topicId) ?: return@launch
+            dao.updateTopic(topic.copy(isBookmarked = bookmarked))
+        }
+    }
+
+    fun markTopicVerified(topicId: Long, verified: Boolean = true) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val topic = dao.getTopicById(topicId) ?: return@launch
+            dao.updateTopic(
+                topic.copy(
+                    verificationStatus = if (verified) {
+                        VerificationStatus.USER_VERIFIED
+                    } else {
+                        VerificationStatus.STARTER_UNVERIFIED
+                    }
+                )
+            )
+        }
+    }
+
+    fun deleteTopic(topicId: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val target = dao.getTopicById(topicId) ?: return@launch
+            dao.deleteTopicById(topicId)
+            val remaining = dao.getTopicsForChapter(target.chapterId)
+            if (remaining.isNotEmpty()) {
+                val allDone = remaining.all { it.isCompleted }
+                dao.getChapterById(target.chapterId)?.let { ch ->
+                    dao.updateChapter(ch.copy(isCompleted = allDone))
+                }
+            }
+        }
+    }
+
+    // Flashcards CRUD
+    fun addFlashcard(chapterId: Long, frontText: String, backText: String) {
+        val front = frontText.trim()
+        val back = backText.trim()
+        if (front.isEmpty() || back.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.insertFlashcard(
+                FlashcardEntity(
+                    chapterId = chapterId,
+                    frontText = front,
+                    backText = back,
+                    masteryLevel = 0,
+                    verificationStatus = VerificationStatus.USER_VERIFIED,
+                    updatedAt = System.currentTimeMillis(),
+                )
+            )
+        }
+    }
+
+    fun updateFlashcardMastery(flashcardId: Long, masteryLevel: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val card = dao.getFlashcardById(flashcardId) ?: return@launch
+            dao.updateFlashcard(
+                card.copy(
+                    masteryLevel = masteryLevel.coerceIn(0, 2),
+                    updatedAt = System.currentTimeMillis(),
+                )
+            )
+            recordActivityTodayLocked()
+        }
+    }
+
+    fun deleteFlashcard(flashcardId: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.deleteFlashcardById(flashcardId)
+        }
+    }
+
+    // Practice Questions CRUD
+    fun addPracticeQuestion(
+        chapterId: Long,
+        questionType: QuestionType,
+        promptText: String,
+        optionA: String,
+        optionB: String,
+        optionC: String,
+        optionD: String,
+        correctAnswer: String,
+        explanationText: String,
+    ) {
+        val prompt = promptText.trim()
+        if (prompt.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.insertPracticeQuestion(
+                PracticeQuestionEntity(
+                    chapterId = chapterId,
+                    questionType = questionType,
+                    promptText = prompt,
+                    optionA = optionA.trim(),
+                    optionB = optionB.trim(),
+                    optionC = optionC.trim(),
+                    optionD = optionD.trim(),
+                    correctAnswer = correctAnswer.trim(),
+                    explanationText = explanationText.trim(),
+                    verificationStatus = VerificationStatus.USER_VERIFIED,
+                    createdAt = System.currentTimeMillis(),
+                    isBookmarked = false,
+                    needsRevision = false,
+                )
+            )
+        }
+    }
+
+    fun togglePracticeQuestionBookmark(questionId: Long, bookmarked: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val pq = dao.getPracticeQuestionById(questionId) ?: return@launch
+            dao.updatePracticeQuestion(pq.copy(isBookmarked = bookmarked))
+        }
+    }
+
+    fun markPracticeQuestionNeedsRevision(
+        questionId: Long,
+        needsRevision: Boolean,
+        recordActivity: Boolean = true,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val pq = dao.getPracticeQuestionById(questionId) ?: return@launch
+            dao.updatePracticeQuestion(pq.copy(needsRevision = needsRevision))
+            if (recordActivity) {
+                recordActivityTodayLocked()
+            }
+        }
+    }
+
+    fun deletePracticeQuestion(questionId: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.deletePracticeQuestionById(questionId)
+        }
+    }
+
+    // Backup & Export
+    fun exportBackupJson(): String {
+        val state = uiState.value
+        return BackupExportManager.serializeToJson(
+            subjects = state.subjects,
+            chapters = state.chapters,
+            topics = state.topics,
+            flashcards = state.flashcards,
+            practiceQuestions = state.practiceQuestions,
+            activityDays = state.activityDays,
+        )
+    }
+
+    fun exportNotesText(): String {
+        val state = uiState.value
+        return BackupExportManager.buildFormattedNotesText(
+            subjects = state.subjects,
+            chapters = state.chapters,
+            flashcards = state.flashcards,
+        )
+    }
+
+    fun importBackupJson(rawJson: String) {
+        viewModelScope.launch {
+            try {
+                val payload = withContext(Dispatchers.Default) {
+                    BackupExportManager.parseBackupJson(rawJson)
+                }
+                withContext(Dispatchers.IO) {
+                    dao.restoreFromBackup(payload)
+                }
+                backupFeedbackState.value = AiTaskState.Success(
+                    "সফলভাবে ${GuidanceEngine.toBanglaDigits(payload.subjects.size)}টি বিষয়ের অফলাইন ব্যাকআপ পুনরুদ্ধার হয়েছে।"
+                )
+            } catch (e: Exception) {
+                backupFeedbackState.value = AiTaskState.Error(
+                    e.message ?: "ব্যাকআপ পুনরুদ্ধার ব্যর্থ হয়েছে।"
+                )
+            }
+        }
+    }
+
+    fun resetStarterCurriculum() {
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.resetToStarterTemplate()
+            backupFeedbackState.value = AiTaskState.Success(
+                "প্রাথমিক নমুনা কারিকুলাম রিসেট করা হয়েছে।"
+            )
+        }
+    }
+
+    fun notifyBackupSuccess(message: String) {
+        backupFeedbackState.value = AiTaskState.Success(message)
+    }
+
+    fun notifyBackupError(message: String) {
+        backupFeedbackState.value = AiTaskState.Error(message)
+    }
+
+    fun clearBackupFeedback() {
+        backupFeedbackState.value = AiTaskState.Idle
+    }
+
+    // AI Operations (Firebase AI Logic + Gemini 4 Hydrogen -> Gemini 3.5 Flash Lite Fallback)
+    private fun aiInactiveErrorMessage(offlineFallbackNote: String): String {
+        val state = uiState.value
+        return when {
+            state.preferences.preferOfflineMode -> offlineFallbackNote
+            state.authUser == null -> "AI ব্যবহার করতে অনুগ্রহ করে আপনার Google অ্যাকাউন্ট দিয়ে সাইন-ইন করুন।"
+            else -> "AI এই মুহূর্তে সক্রিয় নয়।"
+        }
+    }
+
+    private fun refreshCacheCounter() {
+        val uid = uiState.value.authUser?.uid
+        cachedAiCount.value = if (uid != null) aiRepository.countCacheForUser(uid) else 0
+    }
+
+    fun testServerAiConnection() {
+        val state = uiState.value
+        if (!state.aiModeStatus.isAiActive || state.authUser == null) {
+            aiPingState.value = AiTaskState.Error(
+                aiInactiveErrorMessage("অফলাইন মোড চালু আছে। পরীক্ষা করতে অনলাইন মোড চালু করুন।")
+            )
+            return
+        }
+        pingJob?.cancel()
+        aiPingState.value = AiTaskState.Loading
+        pingJob = viewModelScope.launch {
+            try {
+                val msg = aiRepository.pingServerAi()
+                aiPingState.value = AiTaskState.Success(msg)
+            } catch (e: Exception) {
+                aiPingState.value = AiTaskState.Error(e.message ?: "সংযোগ পরীক্ষা ব্যর্থ হয়েছে।")
+            }
+        }
+    }
+
+    fun resetAiPingState() {
+        pingJob?.cancel()
+        aiPingState.value = AiTaskState.Idle
+    }
+
+    fun requestDailyAiInsight(forceRefresh: Boolean = false) {
+        val state = uiState.value
+        val uid = state.authUser?.uid
+        if (!state.aiModeStatus.isAiActive || uid == null) {
+            dailyAiInsightState.value = AiTaskState.Error(
+                aiInactiveErrorMessage("অফলাইন মোড চালু আছে। স্থানীয় অফলাইন গাইড অনুসরণ করুন।")
+            )
+            return
+        }
+        val guidance = state.dailyStudyGuidance
+        val summaryInput = buildList {
+            add(guidance.headlineBn)
+            add(guidance.summaryBn)
+            guidance.recommendations.forEach { rec ->
+                add("- ${rec.subjectNameBn} (${rec.paperLabel}): অধ্যায় ${rec.chapterNumber} ${rec.chapterTitleBn}")
+            }
+        }.joinToString("\n")
+        val datedSummary = "${GuidanceEngine.todayDateKey()}|$summaryInput"
+
+        dailyInsightJob?.cancel()
+        dailyAiInsightState.value = AiTaskState.Loading
+        dailyInsightJob = viewModelScope.launch {
+            try {
+                val text = aiRepository.generateDailyAiInsight(uid, datedSummary, forceRefresh)
+                refreshCacheCounter()
+                dailyAiInsightState.value = AiTaskState.Success(text)
+            } catch (e: Exception) {
+                dailyAiInsightState.value = AiTaskState.Error(e.message ?: "AI পরামর্শ আনা যায়নি।")
+            }
+        }
+    }
+
+    fun dismissDailyAiInsight() {
+        dailyInsightJob?.cancel()
+        dailyAiInsightState.value = AiTaskState.Idle
+    }
+
+    fun requestChapterAiNoteDraft(details: ChapterWithDetails, forceRefresh: Boolean = false) {
+        val targetId = details.chapter.id
+        activeChapterDraftTargetId = targetId
+        val state = uiState.value
+        val uid = state.authUser?.uid
+        if (!state.aiModeStatus.isAiActive || uid == null) {
+            chapterAiDraftState.value = ScopedAiState(
+                targetId,
+                AiTaskState.Error(
+                    aiInactiveErrorMessage("অফলাইন মোড চালু আছে। AI ব্যবহার করতে সেটিংস থেকে অফলাইন মোড বন্ধ করুন।")
+                ),
+            )
+            return
+        }
+
+        chapterDraftJob?.cancel()
+        chapterAiDraftState.value = ScopedAiState(targetId, AiTaskState.Loading)
+        chapterDraftJob = viewModelScope.launch {
+            try {
+                val text = aiRepository.generateChapterStudyDraft(
+                    uidScope = uid,
+                    subjectName = details.subject.nameBn,
+                    paperLabel = details.subject.paperLabel,
+                    chapterTitle = details.chapter.titleBn,
+                    existingTopics = details.topics.map { it.titleBn },
+                    forceRefresh = forceRefresh,
+                )
+                refreshCacheCounter()
+                if (activeChapterDraftTargetId == targetId) {
+                    chapterAiDraftState.value = ScopedAiState(targetId, AiTaskState.Success(text))
+                }
+            } catch (e: Exception) {
+                if (activeChapterDraftTargetId == targetId) {
+                    chapterAiDraftState.value = ScopedAiState(
+                        targetId,
+                        AiTaskState.Error(e.message ?: "AI নোট তৈরি করা যায়নি।"),
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearChapterAiDraft() {
+        chapterDraftJob?.cancel()
+        activeChapterDraftTargetId = -1L
+        chapterAiDraftState.value = ScopedAiState(-1L, AiTaskState.Idle)
+    }
+
+    fun requestSyllabusAiDraft(subject: SubjectEntity, chapterHint: String, forceRefresh: Boolean = false) {
+        val targetId = subject.id
+        activeSyllabusDraftTargetId = targetId
+        val state = uiState.value
+        val uid = state.authUser?.uid
+        if (!state.aiModeStatus.isAiActive || uid == null) {
+            syllabusAiDraftState.value = ScopedAiState(
+                targetId,
+                AiTaskState.Error(
+                    aiInactiveErrorMessage("অফলাইন মোড চালু আছে। AI খসড়া তৈরি করতে সেটিংস থেকে অফলাইন মোড বন্ধ করুন।")
+                ),
+            )
+            return
+        }
+
+        syllabusDraftJob?.cancel()
+        syllabusAiDraftState.value = ScopedAiState(targetId, AiTaskState.Loading)
+        syllabusDraftJob = viewModelScope.launch {
+            try {
+                val items = aiRepository.generateSyllabusDraft(
+                    uidScope = uid,
+                    subjectName = subject.nameBn,
+                    paperLabel = subject.paperLabel,
+                    chapterHint = chapterHint,
+                    forceRefresh = forceRefresh,
+                )
+                refreshCacheCounter()
+                if (activeSyllabusDraftTargetId == targetId) {
+                    syllabusAiDraftState.value = ScopedAiState(targetId, AiTaskState.Success(items))
+                }
+            } catch (e: Exception) {
+                if (activeSyllabusDraftTargetId == targetId) {
+                    syllabusAiDraftState.value = ScopedAiState(
+                        targetId,
+                        AiTaskState.Error(e.message ?: "AI সিলেবাস খসড়া তৈরি হয়নি।"),
+                    )
+                }
+            }
+        }
+    }
+
+    fun toggleDraftItemSelection(subjectId: Long, draftId: String) {
+        val current = syllabusAiDraftState.value
+        if (current.targetId != subjectId || current.state !is AiTaskState.Success) return
+        syllabusAiDraftState.value = ScopedAiState(
+            targetId = subjectId,
+            state = AiTaskState.Success(
+                current.state.data.map { d ->
+                    if (d.id == draftId) d.copy(isSelected = !d.isSelected) else d
+                }
+            ),
+        )
+    }
+
+    fun approveAndSaveSyllabusDrafts(subjectId: Long, chapterId: Long) {
+        val current = syllabusAiDraftState.value
+        if (current.targetId != subjectId || current.state !is AiTaskState.Success) return
+        val selected = current.state.data.filter { it.isSelected && it.titleBn.isNotBlank() }
+        if (selected.isEmpty()) return
+
+        viewModelScope.launch(Dispatchers.IO) {
+            val existing = dao.getTopicsForChapter(chapterId)
+            var nextOrder = (existing.maxOfOrNull { it.orderIndex } ?: 0) + 1
+            val created = selected.map { item ->
+                SyllabusTopicEntity(
+                    chapterId = chapterId,
+                    titleBn = item.titleBn.trim(),
+                    subtopicsText = item.subtopicsText.trim(),
+                    isCompleted = false,
+                    isBookmarked = false,
+                    verificationStatus = if (item.isFromAi) {
+                        VerificationStatus.AI_APPROVED
+                    } else {
+                        VerificationStatus.USER_VERIFIED
+                    },
+                    orderIndex = nextOrder++,
+                )
+            }
+            dao.insertTopics(created)
+            dao.getChapterById(chapterId)?.let { ch ->
+                dao.updateChapter(ch.copy(isCompleted = false))
+            }
+        }
+        clearSyllabusAiDraft()
+    }
+
+    fun clearSyllabusAiDraft() {
+        syllabusDraftJob?.cancel()
+        activeSyllabusDraftTargetId = -1L
+        syllabusAiDraftState.value = ScopedAiState(-1L, AiTaskState.Idle)
+    }
+
+    fun requestChapterSuggestions(
+        subject: SubjectEntity,
+        existingChapters: List<ChapterEntity>,
+        hint: String,
+        forceRefresh: Boolean = false,
+    ) {
+        val targetId = subject.id
+        activeChapterSuggestionTargetId = targetId
+        val state = uiState.value
+        val uid = state.authUser?.uid
+        if (!state.aiModeStatus.isAiActive || uid == null) {
+            chapterSuggestionState.value = ScopedAiState(
+                targetId,
+                AiTaskState.Error(
+                    aiInactiveErrorMessage("অফলাইন মোড চালু আছে। AI সাজেশন পেতে অফলাইন মোড বন্ধ করুন।")
+                ),
+            )
+            return
+        }
+
+        val existingTitles = existingChapters.map { "${it.chapterNumber}. ${it.titleBn}" }
+        chapterSuggestionJob?.cancel()
+        chapterSuggestionState.value = ScopedAiState(targetId, AiTaskState.Loading)
+        chapterSuggestionJob = viewModelScope.launch {
+            try {
+                val items = aiRepository.generateChapterSuggestions(
+                    uidScope = uid,
+                    subjectName = subject.nameBn,
+                    paperLabel = subject.paperLabel,
+                    existingChapterTitles = existingTitles,
+                    hint = hint,
+                    forceRefresh = forceRefresh,
+                )
+                refreshCacheCounter()
+                if (activeChapterSuggestionTargetId == targetId) {
+                    chapterSuggestionState.value = ScopedAiState(targetId, AiTaskState.Success(items))
+                }
+            } catch (e: Exception) {
+                if (activeChapterSuggestionTargetId == targetId) {
+                    chapterSuggestionState.value = ScopedAiState(
+                        targetId,
+                        AiTaskState.Error(e.message ?: "AI অধ্যায় সাজেশন তৈরি করা যায়নি।"),
+                    )
+                }
+            }
+        }
+    }
+
+    fun toggleChapterDraftSelection(subjectId: Long, draftId: String) {
+        val current = chapterSuggestionState.value
+        if (current.targetId != subjectId || current.state !is AiTaskState.Success) return
+        chapterSuggestionState.value = ScopedAiState(
+            targetId = subjectId,
+            state = AiTaskState.Success(
+                current.state.data.map { d ->
+                    if (d.id == draftId) d.copy(isSelected = !d.isSelected) else d
+                }
+            ),
+        )
+    }
+
+    fun approveAndSaveChapterDrafts(subjectId: Long) {
+        val current = chapterSuggestionState.value
+        if (current.targetId != subjectId || current.state !is AiTaskState.Success) return
+        val selected = current.state.data.filter { it.isSelected && it.titleBn.isNotBlank() }
+        if (selected.isEmpty()) return
+
+        viewModelScope.launch(Dispatchers.IO) {
+            val existing = dao.getChaptersForSubject(subjectId)
+            var nextOrder = (existing.maxOfOrNull { it.orderIndex } ?: 0) + 1
+            selected.forEachIndexed { idx, d ->
+                dao.insertChapter(
+                    ChapterEntity(
+                        subjectId = subjectId,
+                        chapterNumber = maxOf(1, if (d.chapterNumber > 0) d.chapterNumber else idx + 1),
+                        titleBn = d.titleBn.trim(),
+                        summaryBn = d.summaryBn.trim(),
+                        verificationStatus = VerificationStatus.AI_APPROVED,
+                        orderIndex = nextOrder++,
+                        priorityLevel = ChapterPriority.NORMAL,
+                    )
+                )
+            }
+        }
+        clearChapterSuggestions()
+    }
+
+    fun clearChapterSuggestions() {
+        chapterSuggestionJob?.cancel()
+        activeChapterSuggestionTargetId = -1L
+        chapterSuggestionState.value = ScopedAiState(-1L, AiTaskState.Idle)
+    }
+
+    fun requestFlashcardDrafts(details: ChapterWithDetails, forceRefresh: Boolean = false) {
+        val targetId = details.chapter.id
+        activeFlashcardDraftTargetId = targetId
+        val state = uiState.value
+        val uid = state.authUser?.uid
+        if (!state.aiModeStatus.isAiActive || uid == null) {
+            flashcardDraftState.value = ScopedAiState(
+                targetId,
+                AiTaskState.Error(
+                    aiInactiveErrorMessage("অফলাইন মোড চালু আছে। AI ফ্ল্যাশকার্ড তৈরি করতে অফলাইন মোড বন্ধ করুন।")
+                ),
+            )
+            return
+        }
+
+        flashcardDraftJob?.cancel()
+        flashcardDraftState.value = ScopedAiState(targetId, AiTaskState.Loading)
+        flashcardDraftJob = viewModelScope.launch {
+            try {
+                val items = aiRepository.generateFlashcardDrafts(
+                    uidScope = uid,
+                    subjectName = details.subject.nameBn,
+                    paperLabel = details.subject.paperLabel,
+                    chapterTitle = details.chapter.titleBn,
+                    existingTopics = details.topics.map { it.titleBn },
+                    forceRefresh = forceRefresh,
+                )
+                refreshCacheCounter()
+                if (activeFlashcardDraftTargetId == targetId) {
+                    flashcardDraftState.value = ScopedAiState(targetId, AiTaskState.Success(items))
+                }
+            } catch (e: Exception) {
+                if (activeFlashcardDraftTargetId == targetId) {
+                    flashcardDraftState.value = ScopedAiState(
+                        targetId,
+                        AiTaskState.Error(e.message ?: "AI ফ্ল্যাশকার্ড তৈরি হয়নি।"),
+                    )
+                }
+            }
+        }
+    }
+
+    fun toggleFlashcardDraftSelection(chapterId: Long, draftId: String) {
+        val current = flashcardDraftState.value
+        if (current.targetId != chapterId || current.state !is AiTaskState.Success) return
+        flashcardDraftState.value = ScopedAiState(
+            targetId = chapterId,
+            state = AiTaskState.Success(
+                current.state.data.map { d ->
+                    if (d.id == draftId) d.copy(isSelected = !d.isSelected) else d
+                }
+            ),
+        )
+    }
+
+    fun approveFlashcardDrafts(chapterId: Long) {
+        val current = flashcardDraftState.value
+        if (current.targetId != chapterId || current.state !is AiTaskState.Success) return
+        val selected = current.state.data.filter {
+            it.isSelected && it.frontText.isNotBlank() && it.backText.isNotBlank()
+        }
+        if (selected.isEmpty()) return
+
+        val now = System.currentTimeMillis()
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.insertFlashcards(
+                selected.map { d ->
+                    FlashcardEntity(
+                        chapterId = chapterId,
+                        frontText = d.frontText.trim(),
+                        backText = d.backText.trim(),
+                        masteryLevel = 0,
+                        verificationStatus = VerificationStatus.AI_APPROVED,
+                        updatedAt = now,
+                    )
+                }
+            )
+        }
+        clearFlashcardDrafts()
+    }
+
+    fun clearFlashcardDrafts() {
+        flashcardDraftJob?.cancel()
+        activeFlashcardDraftTargetId = -1L
+        flashcardDraftState.value = ScopedAiState(-1L, AiTaskState.Idle)
+    }
+
+    fun requestPracticeDrafts(
+        details: ChapterWithDetails,
+        questionType: QuestionType,
+        forceRefresh: Boolean = false,
+    ) {
+        val targetId = details.chapter.id
+        activePracticeDraftTargetId = targetId
+        val state = uiState.value
+        val uid = state.authUser?.uid
+        if (!state.aiModeStatus.isAiActive || uid == null) {
+            practiceDraftState.value = ScopedAiState(
+                targetId,
+                AiTaskState.Error(
+                    aiInactiveErrorMessage("অফলাইন মোড চালু আছে। AI প্রশ্ন তৈরি করতে অফলাইন মোড বন্ধ করুন।")
+                ),
+            )
+            return
+        }
+
+        practiceDraftJob?.cancel()
+        practiceDraftState.value = ScopedAiState(targetId, AiTaskState.Loading)
+        practiceDraftJob = viewModelScope.launch {
+            try {
+                val items = aiRepository.generatePracticeQuestionDrafts(
+                    uidScope = uid,
+                    subjectName = details.subject.nameBn,
+                    paperLabel = details.subject.paperLabel,
+                    chapterTitle = details.chapter.titleBn,
+                    questionType = questionType,
+                    existingTopics = details.topics.map { it.titleBn },
+                    forceRefresh = forceRefresh,
+                )
+                refreshCacheCounter()
+                if (activePracticeDraftTargetId == targetId) {
+                    practiceDraftState.value = ScopedAiState(targetId, AiTaskState.Success(items))
+                }
+            } catch (e: Exception) {
+                if (activePracticeDraftTargetId == targetId) {
+                    practiceDraftState.value = ScopedAiState(
+                        targetId,
+                        AiTaskState.Error(e.message ?: "AI প্রশ্ন তৈরি হয়নি।"),
+                    )
+                }
+            }
+        }
+    }
+
+    fun togglePracticeDraftSelection(chapterId: Long, draftId: String) {
+        val current = practiceDraftState.value
+        if (current.targetId != chapterId || current.state !is AiTaskState.Success) return
+        practiceDraftState.value = ScopedAiState(
+            targetId = chapterId,
+            state = AiTaskState.Success(
+                current.state.data.map { d ->
+                    if (d.id == draftId) d.copy(isSelected = !d.isSelected) else d
+                }
+            ),
+        )
+    }
+
+    fun approvePracticeDrafts(chapterId: Long) {
+        val current = practiceDraftState.value
+        if (current.targetId != chapterId || current.state !is AiTaskState.Success) return
+        val selected = current.state.data.filter { it.isSelected && it.promptText.isNotBlank() }
+        if (selected.isEmpty()) return
+
+        val now = System.currentTimeMillis()
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.insertPracticeQuestions(
+                selected.map { d ->
+                    PracticeQuestionEntity(
+                        chapterId = chapterId,
+                        questionType = d.questionType,
+                        promptText = d.promptText.trim(),
+                        optionA = d.optionA.trim(),
+                        optionB = d.optionB.trim(),
+                        optionC = d.optionC.trim(),
+                        optionD = d.optionD.trim(),
+                        correctAnswer = d.correctAnswer.trim(),
+                        explanationText = d.explanationText.trim(),
+                        verificationStatus = VerificationStatus.AI_APPROVED,
+                        createdAt = now,
+                        isBookmarked = false,
+                        needsRevision = false,
+                    )
+                }
+            )
+        }
+        clearPracticeDrafts()
+    }
+
+    fun clearPracticeDrafts() {
+        practiceDraftJob?.cancel()
+        activePracticeDraftTargetId = -1L
+        practiceDraftState.value = ScopedAiState(-1L, AiTaskState.Idle)
+    }
+
+    fun requestLiveAiQuiz(
+        subject: SubjectEntity?,
+        chapter: ChapterEntity?,
+        questionCount: Int,
+        hint: String = "",
+        forceRefresh: Boolean = false,
+    ) {
+        val state = uiState.value
+        val uid = state.authUser?.uid
+        if (!state.aiModeStatus.isAiActive || uid == null) {
+            quizAiSessionState.value = quizAiSessionState.value.copy(
+                liveQuiz = AiTaskState.Error(
+                    aiInactiveErrorMessage("অফলাইন মোড চালু আছে। AI কুইজ তৈরি করতে অফলাইন মোড বন্ধ করুন।")
+                ),
+            )
+            return
+        }
+
+        val scopeTitle = when {
+            subject != null && chapter != null ->
+                "${subject.nameBn} (${subject.paperLabel}) - অধ্যায় ${chapter.chapterNumber}: ${chapter.titleBn}"
+            subject != null -> "${subject.nameBn} (${subject.paperLabel})"
+            else -> "HSC ব্যবসায় শিক্ষা (সব বিষয়)"
+        }
+
+        val topicsContext = when {
+            chapter != null -> state.topics
+                .filter { it.chapterId == chapter.id }
+                .map { it.titleBn }
+                .ifEmpty { listOf(chapter.titleBn) }
+            subject != null -> state.chapters
+                .filter { it.subjectId == subject.id }
+                .map { it.titleBn }
+            else -> state.subjects.map { "${it.nameBn} (${it.paperLabel})" }
+        }
+
+        liveQuizJob?.cancel()
+        quizAnalysisJob?.cancel()
+        quizAiSessionState.value = QuizAiSessionSnapshot(
+            liveQuiz = AiTaskState.Loading,
+            savedIds = emptySet(),
+            analysis = AiTaskState.Idle,
+        )
+        liveQuizJob = viewModelScope.launch {
+            try {
+                val items = aiRepository.generateLiveQuizMcqs(
+                    uidScope = uid,
+                    scopeTitle = scopeTitle,
+                    topicsContext = topicsContext,
+                    questionCount = questionCount,
+                    hint = hint,
+                    forceRefresh = forceRefresh,
+                )
+                refreshCacheCounter()
+                quizAiSessionState.value = quizAiSessionState.value.copy(
+                    liveQuiz = AiTaskState.Success(items),
+                    savedIds = emptySet(),
+                )
+            } catch (e: Exception) {
+                quizAiSessionState.value = quizAiSessionState.value.copy(
+                    liveQuiz = AiTaskState.Error(e.message ?: "AI কুইজ তৈরি করা যায়নি।"),
+                )
+            }
+        }
+    }
+
+    fun clearLiveAiQuiz() {
+        liveQuizJob?.cancel()
+        quizAiSessionState.value = quizAiSessionState.value.copy(
+            liveQuiz = AiTaskState.Idle,
+            savedIds = emptySet(),
+        )
+    }
+
+    fun saveLiveQuizDraftsToBank(
+        chapterId: Long,
+        drafts: List<PracticeQuestionDraftItem>,
+        wrongDraftIds: Set<String> = emptySet(),
+    ) {
+        val currentSaved = quizAiSessionState.value.savedIds
+        val unsaved = drafts.filter { it.id !in currentSaved && it.promptText.isNotBlank() }
+        if (unsaved.isEmpty()) return
+
+        val now = System.currentTimeMillis()
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.insertPracticeQuestions(
+                unsaved.map { d ->
+                    PracticeQuestionEntity(
+                        chapterId = chapterId,
+                        questionType = QuestionType.MCQ,
+                        promptText = d.promptText.trim(),
+                        optionA = d.optionA.trim(),
+                        optionB = d.optionB.trim(),
+                        optionC = d.optionC.trim(),
+                        optionD = d.optionD.trim(),
+                        correctAnswer = d.correctAnswer.trim(),
+                        explanationText = d.explanationText.trim(),
+                        verificationStatus = VerificationStatus.AI_APPROVED,
+                        createdAt = now,
+                        isBookmarked = false,
+                        needsRevision = d.id in wrongDraftIds,
+                    )
+                }
+            )
+            recordActivityTodayLocked()
+        }
+        quizAiSessionState.value = quizAiSessionState.value.copy(
+            savedIds = currentSaved + unsaved.map { it.id },
+        )
+    }
+
+    fun requestQuizWeaknessAnalysis(
+        scopeLabel: String,
+        totalCount: Int,
+        correctCount: Int,
+        missedItems: List<Pair<String, String>>,
+        forceRefresh: Boolean = false,
+    ) {
+        val state = uiState.value
+        val uid = state.authUser?.uid
+        if (!state.aiModeStatus.isAiActive || uid == null) {
+            quizAiSessionState.value = quizAiSessionState.value.copy(
+                analysis = AiTaskState.Error(
+                    aiInactiveErrorMessage("অফলাইন মোড চালু আছে। দুর্বলতা বিশ্লেষণ পেতে অনলাইন মোড চালু করুন।")
+                ),
+            )
+            return
+        }
+
+        val missedSummary = missedItems.take(10).mapIndexed { index, (prompt, rightAns) ->
+            "${index + 1}. প্রশ্ন: $prompt (সঠিক উত্তর: $rightAns)"
+        }.joinToString("\n")
+
+        quizAnalysisJob?.cancel()
+        quizAiSessionState.value = quizAiSessionState.value.copy(analysis = AiTaskState.Loading)
+        quizAnalysisJob = viewModelScope.launch {
+            try {
+                val feedback = aiRepository.generateQuizWeaknessAnalysis(
+                    uidScope = uid,
+                    scopeLabel = scopeLabel,
+                    totalCount = totalCount,
+                    correctCount = correctCount,
+                    missedSummary = missedSummary,
+                    forceRefresh = forceRefresh,
+                )
+                refreshCacheCounter()
+                quizAiSessionState.value = quizAiSessionState.value.copy(
+                    analysis = AiTaskState.Success(feedback),
+                )
+            } catch (e: Exception) {
+                quizAiSessionState.value = quizAiSessionState.value.copy(
+                    analysis = AiTaskState.Error(e.message ?: "দুর্বলতা বিশ্লেষণ তৈরি করা যায়নি।"),
+                )
+            }
+        }
+    }
+
+    fun clearQuizWeaknessAnalysis() {
+        quizAnalysisJob?.cancel()
+        quizAiSessionState.value = quizAiSessionState.value.copy(analysis = AiTaskState.Idle)
+    }
+
+    fun setDailyStudyMinutesAndPlan(
+        minutes: Int,
+        autoPlanWithAi: Boolean = true,
+        forceRefresh: Boolean = false,
+    ) {
+        val clamped = minutes.coerceIn(30, 480)
+        viewModelScope.launch {
+            prefsStore.setDailyStudyMinutes(clamped)
+        }
+        if (autoPlanWithAi) {
+            requestAiDailyTargetPlan(
+                minutesOverride = clamped,
+                userInstruction = null,
+                forceRefresh = forceRefresh,
+            )
+        }
+    }
+
+    fun sendDailyPlannerChatMessage(messageText: String) {
+        val trimmed = messageText.trim()
+        if (trimmed.isEmpty()) return
+        val state = uiState.value
+        val uid = state.authUser?.uid
+        if (!state.aiModeStatus.isAiActive || uid == null) {
+            dailyTargetPlannerState.value = dailyTargetPlannerState.value.copy(
+                errorMessage = aiInactiveErrorMessage(
+                    "অফলাইন মোড চালু আছে। AI-এর সাথে কথা বলে ডেইলি টার্গেট সাজাতে অনলাইন মোড চালু করুন।"
+                ),
+            )
+            return
+        }
+        val userMsg = DailyPlannerChatMessage(
+            id = "usr_${System.currentTimeMillis()}",
+            isUser = true,
+            text = trimmed,
+        )
+        dailyTargetPlannerState.value = dailyTargetPlannerState.value.copy(
+            chatMessages = dailyTargetPlannerState.value.chatMessages + userMsg,
+            errorMessage = null,
+        )
+        val minutes = state.preferences.dailyStudyMinutes ?: 120
+        requestAiDailyTargetPlan(
+            minutesOverride = minutes,
+            userInstruction = trimmed,
+            forceRefresh = true,
+        )
+    }
+
+    fun requestAiDailyTargetPlan(
+        minutesOverride: Int? = null,
+        userInstruction: String? = null,
+        forceRefresh: Boolean = false,
+    ) {
+        val state = uiState.value
+        val uid = state.authUser?.uid
+        if (!state.aiModeStatus.isAiActive || uid == null) {
+            dailyTargetPlannerState.value = dailyTargetPlannerState.value.copy(
+                errorMessage = aiInactiveErrorMessage(
+                    "অফলাইন মোড চালু আছে। AI দিয়ে স্বয়ংক্রিয় ডেইলি টার্গেট পেতে অনলাইন মোড চালু করুন।"
+                ),
+            )
+            return
+        }
+
+        val targetMinutes = (minutesOverride ?: state.preferences.dailyStudyMinutes ?: 120).coerceIn(30, 480)
+        val subjectMap = state.subjects.associateBy { it.id }
+        val topicsByChapter = state.topics.groupBy { it.chapterId }
+        val incompleteInputs = state.chapters
+            .filter { !it.isCompleted }
+            .mapNotNull { ch ->
+                val sub = subjectMap[ch.subjectId] ?: return@mapNotNull null
+                StudyHubAiRepository.PlannerChapterInput(
+                    chapterId = ch.id,
+                    subjectNameBn = sub.nameBn,
+                    paperLabel = sub.paperLabel,
+                    chapterNumber = ch.chapterNumber,
+                    chapterTitleBn = ch.titleBn,
+                    priorityLabel = ch.priorityLevel.labelBn,
+                    isBookmarked = ch.isBookmarked,
+                    pendingTopics = topicsByChapter[ch.id].orEmpty()
+                        .filter { !it.isCompleted }
+                        .map { it.titleBn },
+                )
+            }
+
+        if (incompleteInputs.isEmpty()) {
+            dailyTargetPlannerState.value = dailyTargetPlannerState.value.copy(
+                errorMessage = "আপনার সব অধ্যায় ইতিমধ্যে সম্পন্ন হয়েছে!",
+            )
+            return
+        }
+
+        val durationText = formatStudyMinutesBn(targetMinutes)
+        val statusText = if (!userInstruction.isNullOrBlank()) {
+            "আপনার নির্দেশ অনুযায়ী আজকের টার্গেট ঠিক করা হচ্ছে..."
+        } else {
+            "$durationText সময়ের জন্য AI আজকের ডেইলি টার্গেট তৈরি করছে..."
+        }
+
+        dailyPlannerJob?.cancel()
+        dailyTargetPlannerState.value = dailyTargetPlannerState.value.copy(
+            isPlanning = true,
+            planningStatusBn = statusText,
+            errorMessage = null,
+        )
+
+        val todayKey = GuidanceEngine.todayDateKey()
+        val historySnapshot = dailyTargetPlannerState.value.chatMessages
+
+        dailyPlannerJob = viewModelScope.launch {
+            try {
+                val result = aiRepository.generateDailyTargetPlan(
+                    uidScope = uid,
+                    dateKey = todayKey,
+                    dailyMinutes = targetMinutes,
+                    availableChapters = incompleteInputs,
+                    chatHistory = historySnapshot,
+                    userInstruction = userInstruction,
+                    forceRefresh = forceRefresh,
+                )
+                aiRepository.saveActiveDailyPlan(uid, result.plan)
+                refreshCacheCounter()
+
+                val aiReplyMsg = DailyPlannerChatMessage(
+                    id = "ai_${System.currentTimeMillis()}",
+                    isUser = false,
+                    text = result.assistantReplyBn,
+                )
+                dailyTargetPlannerState.value = dailyTargetPlannerState.value.copy(
+                    isPlanning = false,
+                    planningStatusBn = "",
+                    errorMessage = null,
+                    activePlan = result.plan,
+                    chatMessages = dailyTargetPlannerState.value.chatMessages + aiReplyMsg,
+                )
+            } catch (e: Exception) {
+                dailyTargetPlannerState.value = dailyTargetPlannerState.value.copy(
+                    isPlanning = false,
+                    planningStatusBn = "",
+                    errorMessage = e.message ?: "AI ডেইলি টার্গেট তৈরি করা যায়নি।",
+                )
+            }
+        }
+    }
+
+    fun clearCustomAiDailyPlan() {
+        dailyPlannerJob?.cancel()
+        uiState.value.authUser?.uid?.let { aiRepository.clearActiveDailyPlan(it) }
+        dailyTargetPlannerState.value = DailyTargetPlannerUiState()
+    }
+
+    fun dismissDailyPlannerError() {
+        dailyTargetPlannerState.value = dailyTargetPlannerState.value.copy(errorMessage = null)
+    }
+}
+
+fun formatStudyMinutesBn(totalMinutes: Int): String {
+    val clamped = totalMinutes.coerceAtLeast(0)
+    val hours = clamped / 60
+    val mins = clamped % 60
+    return when {
+        hours > 0 && mins > 0 -> "${GuidanceEngine.toBanglaDigits(hours)} ঘণ্টা ${GuidanceEngine.toBanglaDigits(mins)} মিনিট"
+        hours > 0 -> "${GuidanceEngine.toBanglaDigits(hours)} ঘণ্টা"
+        else -> "${GuidanceEngine.toBanglaDigits(mins)} মিনিট"
+    }
+}
