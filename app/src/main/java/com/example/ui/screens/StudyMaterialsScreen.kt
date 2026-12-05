@@ -27,7 +27,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -59,8 +58,9 @@ import com.example.ui.components.SelectableChoiceChip
 import com.example.ui.components.StudyInfoDialog
 import com.example.ui.components.SubjectAnalyticsCard
 import com.example.ui.components.studyCardBorder
-import com.example.ui.components.studyCardContainerColor
+import com.example.ui.components.studyCardColors
 import com.example.ui.components.studyCardGlow
+import com.example.ui.theme.LocalStudyTextMerge
 
 private enum class MaterialTab(val labelBn: String) {
     NOTES("নোটসমূহ"),
@@ -122,10 +122,11 @@ fun StudyMaterialsScreen(
     val boardFocusChapters = remember(uiState.chapters) {
         uiState.chapters.filter { it.priorityLevel == ChapterPriority.BOARD_FOCUS }
     }
+    val textMerge = LocalStudyTextMerge.current
 
     LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = bottomContentPadding),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(textMerge.cardSpacing),
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
@@ -157,7 +158,10 @@ fun StudyMaterialsScreen(
             Card(
                 onClick = onOpenRevisionQuiz,
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = studyCardContainerColor(MaterialTheme.colorScheme.secondaryContainer)),
+                colors = studyCardColors(
+                    baseColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                ),
                 border = studyCardBorder(),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -166,7 +170,7 @@ fun StudyMaterialsScreen(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier.padding(textMerge.cardPadding),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Icon(
@@ -266,15 +270,15 @@ fun StudyMaterialsScreen(
                         Card(
                             onClick = { onOpenChapter(chapter.id) },
                             shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = studyCardContainerColor()),
+                            colors = studyCardColors(),
                             border = studyCardBorder(),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .studyCardGlow(16.dp),
                         ) {
                             Column(
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(if (textMerge.enabled) 4.dp else 6.dp),
+                                modifier = Modifier.padding(textMerge.cardPadding),
                             ) {
                                 Text(
                                     text = "${sub?.nameBn ?: ""} (${sub?.paperLabel ?: ""})",
@@ -284,11 +288,13 @@ fun StudyMaterialsScreen(
                                 Text(
                                     text = "অধ্যায় ${GuidanceEngine.toBanglaDigits(chapter.chapterNumber)}: ${chapter.titleBn}",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
                                 )
                                 Text(
                                     text = chapter.noteText,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = textMerge.bodyTextAlign,
                                     maxLines = 4,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -312,13 +318,16 @@ fun StudyMaterialsScreen(
                         Card(
                             onClick = { onOpenChapter(ch.id) },
                             shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = studyCardContainerColor()),
+                            colors = studyCardColors(),
                             border = studyCardBorder(),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .studyCardGlow(16.dp),
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(14.dp)) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(textMerge.cardPadding),
+                            ) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         text = "${sub?.nameBn ?: ""} • অধ্যায়",
@@ -330,6 +339,7 @@ fun StudyMaterialsScreen(
                                 Text(
                                     text = "অধ্যায় ${GuidanceEngine.toBanglaDigits(ch.chapterNumber)}: ${ch.titleBn}",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
                                 )
                             }
                         }
@@ -340,13 +350,16 @@ fun StudyMaterialsScreen(
                         Card(
                             onClick = { ch?.let { onOpenChapter(it.id) } },
                             shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = studyCardContainerColor()),
+                            colors = studyCardColors(),
                             border = studyCardBorder(),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .studyCardGlow(16.dp),
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(14.dp)) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(textMerge.cardPadding),
+                            ) {
                                 Text(
                                     text = "${sub?.nameBn ?: ""} • টপিক",
                                     style = MaterialTheme.typography.labelSmall,
@@ -355,6 +368,7 @@ fun StudyMaterialsScreen(
                                 Text(
                                     text = topic.titleBn,
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
                                 )
                             }
                         }
@@ -376,13 +390,18 @@ fun StudyMaterialsScreen(
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.surface,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(14.dp)) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(if (textMerge.enabled) 6.dp else 8.dp),
+                            modifier = Modifier.padding(textMerge.cardPadding),
+                        ) {
                             Text(
                                 text = "${stat.subject.nameBn} (${stat.subject.paperLabel})",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
                             LabeledProgressBar(
                                 progress = stat.progressFraction,

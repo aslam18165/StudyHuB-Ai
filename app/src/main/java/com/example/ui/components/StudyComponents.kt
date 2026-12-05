@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.DarkMode
@@ -97,6 +98,47 @@ fun BackNavigationButton(
             contentDescription = "পিছনে যান",
             tint = MaterialTheme.colorScheme.onSurface,
         )
+    }
+}
+
+@Composable
+fun AuthErrorBanner(
+    errorMessage: String?,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (errorMessage.isNullOrBlank()) return
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("auth_error_banner"),
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+            Text(
+                text = errorMessage,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.minimumInteractiveComponentSize(),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = "ত্রুটি বার্তা বন্ধ করুন",
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                )
+            }
+        }
     }
 }
 
@@ -500,7 +542,7 @@ fun SubjectProgressRingCard(
 
     Card(
         onClick = onClick,
-        colors = CardDefaults.cardColors(containerColor = studyCardContainerColor()),
+        colors = studyCardColors(),
         border = studyCardBorder(),
         shape = RoundedCornerShape(16.dp),
         modifier = modifier
@@ -573,6 +615,7 @@ fun WeeklyStreakStripCard(
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = studyCardContainerColor(),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         border = studyCardBorder(),
         modifier = modifier
             .fillMaxWidth()
@@ -773,6 +816,7 @@ fun SubjectAnalyticsCard(
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = studyCardContainerColor(),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         border = studyCardBorder(),
         modifier = modifier
             .fillMaxWidth()
@@ -934,6 +978,7 @@ fun FloatingCapsuleNavigationBar(
         Surface(
             shape = CircleShape,
             color = studyCardContainerColor(MaterialTheme.colorScheme.surface),
+            contentColor = MaterialTheme.colorScheme.onSurface,
             tonalElevation = 6.dp,
             shadowElevation = 10.dp,
             border = studyCardBorder(),

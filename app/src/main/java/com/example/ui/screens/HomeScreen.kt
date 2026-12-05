@@ -47,7 +47,6 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -83,6 +82,7 @@ import com.example.domain.FocusProblemItem
 import com.example.ui.StudyHubUiState
 import com.example.ui.StudyHubViewModel
 import com.example.ui.formatStudyMinutesBn
+import com.example.ui.components.AuthErrorBanner
 import com.example.ui.components.ChapterPriorityBadge
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.LabeledProgressBar
@@ -93,8 +93,9 @@ import com.example.ui.components.StudyInfoDialog
 import com.example.ui.components.SubjectProgressRingCard
 import com.example.ui.components.WeeklyStreakStripCard
 import com.example.ui.components.studyCardBorder
-import com.example.ui.components.studyCardContainerColor
+import com.example.ui.components.studyCardColors
 import com.example.ui.components.studyCardGlow
+import com.example.ui.theme.LocalStudyTextMerge
 
 @Composable
 fun HomeScreen(
@@ -117,6 +118,7 @@ fun HomeScreen(
     val guidance = uiState.dailyStudyGuidance
     val remainingChapters = maxOf(0, stats.totalChapters - stats.completedChapters)
     val revisionNeededCount = uiState.practiceQuestions.count { it.needsRevision }
+    val textMerge = LocalStudyTextMerge.current
 
     LazyColumn(
         contentPadding = PaddingValues(
@@ -125,7 +127,7 @@ fun HomeScreen(
             top = 12.dp,
             bottom = bottomContentPadding,
         ),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(textMerge.cardSpacing),
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
@@ -239,7 +241,7 @@ fun HomeScreen(
         item {
             Card(
                 shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = studyCardContainerColor()),
+                colors = studyCardColors(),
                 border = studyCardBorder(),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -387,7 +389,10 @@ fun HomeScreen(
             Card(
                 onClick = onOpenRevisionQuiz,
                 shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = studyCardContainerColor(MaterialTheme.colorScheme.secondaryContainer)),
+                colors = studyCardColors(
+                    baseColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                ),
                 border = studyCardBorder(),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -492,6 +497,9 @@ fun HomeScreen(
                 onSignIn = {
                     viewModel.signInWithGoogle(context)
                 },
+                onDismissAuthError = {
+                    viewModel.clearAuthError()
+                },
                 onOpenAiSettings = onOpenAiSettings,
             )
         }
@@ -524,6 +532,7 @@ fun HomeScreen(
                 onRequestInsight = { force -> viewModel.requestDailyAiInsight(force) },
                 onDismissInsight = { viewModel.dismissDailyAiInsight() },
                 onSignIn = { viewModel.signInWithGoogle(context) },
+                onDismissAuthError = { viewModel.clearAuthError() },
                 onOpenAiSettings = onOpenAiSettings,
             )
         }
@@ -616,10 +625,11 @@ private fun DailyRecommendationCard(
     onClick: () -> Unit,
     onComplete: () -> Unit,
 ) {
+    val textMerge = LocalStudyTextMerge.current
     Card(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = studyCardContainerColor()),
+        colors = studyCardColors(),
         border = studyCardBorder(),
         modifier = Modifier
             .fillMaxWidth()
@@ -631,7 +641,7 @@ private fun DailyRecommendationCard(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(textMerge.cardPadding),
         ) {
             IconButton(
                 onClick = onComplete,
@@ -646,7 +656,7 @@ private fun DailyRecommendationCard(
                 )
             }
             Column(
-                verticalArrangement = Arrangement.spacedBy(5.dp),
+                verticalArrangement = Arrangement.spacedBy(if (textMerge.enabled) 3.dp else 5.dp),
                 modifier = Modifier.weight(1f),
             ) {
                 FlowRow(
@@ -703,19 +713,35 @@ private fun DailyRecommendationCard(
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                Text(
-                    text = item.reasonBn,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (item.pendingTopicTitles.isNotEmpty()) {
+                if (textMerge.enabled) {
+                    val mergedDescription = buildString {
+                        append(item.reasonBn)
+                        if (item.pendingTopicTitles.isNotEmpty()) {
+                            append(" • বাকি টপিক: ")
+                            append(item.pendingTopicTitles.joinToString(", "))
+                        }
+                    }
                     Text(
-                        text = "বাকি টপিক: ${item.pendingTopicTitles.joinToString(", ")}",
-                        style = MaterialTheme.typography.labelSmall,
+                        text = mergedDescription,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                        textAlign = textMerge.bodyTextAlign,
                     )
+                } else {
+                    Text(
+                        text = item.reasonBn,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (item.pendingTopicTitles.isNotEmpty()) {
+                        Text(
+                            text = "বাকি টপিক: ${item.pendingTopicTitles.joinToString(", ")}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
@@ -728,11 +754,13 @@ private fun DailyAiInsightCard(
     onRequestInsight: (Boolean) -> Unit,
     onDismissInsight: () -> Unit,
     onSignIn: () -> Unit,
+    onDismissAuthError: () -> Unit,
     onOpenAiSettings: () -> Unit,
 ) {
+    val textMerge = LocalStudyTextMerge.current
     Card(
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = studyCardContainerColor()),
+        colors = studyCardColors(),
         border = studyCardBorder(),
         modifier = Modifier
             .fillMaxWidth()
@@ -740,8 +768,8 @@ private fun DailyAiInsightCard(
             .testTag("daily_ai_insight_card"),
     ) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(textMerge.sectionSpacing),
+            modifier = Modifier.padding(textMerge.cardPadding),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -780,8 +808,13 @@ private fun DailyAiInsightCard(
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = textMerge.bodyTextAlign,
                 )
                 if (!uiState.aiModeStatus.preferOfflineMode && !uiState.aiModeStatus.isSignedIn) {
+                    AuthErrorBanner(
+                        errorMessage = uiState.authError,
+                        onDismiss = onDismissAuthError,
+                    )
                     Button(
                         enabled = !uiState.authActionBusy,
                         onClick = onSignIn,
@@ -861,6 +894,7 @@ private fun DailyAiInsightCard(
                                 text = state.data,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = textMerge.bodyTextAlign,
                                 modifier = Modifier.padding(12.dp),
                             )
                         }
@@ -887,10 +921,11 @@ private fun FocusProblemCard(
     item: FocusProblemItem,
     onClick: () -> Unit,
 ) {
+    val textMerge = LocalStudyTextMerge.current
     Card(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = studyCardContainerColor()),
+        colors = studyCardColors(),
         border = studyCardBorder(),
         modifier = Modifier
             .fillMaxWidth()
@@ -898,8 +933,8 @@ private fun FocusProblemCard(
             .testTag("focus_problem_${item.id}"),
     ) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(if (textMerge.enabled) 2.dp else 4.dp),
+            modifier = Modifier.padding(textMerge.cardPadding),
         ) {
             Row(
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -933,6 +968,7 @@ private fun FocusProblemCard(
                 text = item.detailBn,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = textMerge.bodyTextAlign,
             )
         }
     }

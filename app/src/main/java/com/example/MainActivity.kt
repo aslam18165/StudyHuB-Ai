@@ -63,8 +63,10 @@ class MainActivity : ComponentActivity() {
 
             StudyHubTheme(
                 themeMode = uiState.preferences.themeMode,
+                materialThemeStyle = uiState.preferences.materialThemeStyle,
                 colorPreset = uiState.preferences.themeColorPreset,
                 uiEffects = uiState.preferences.uiEffects,
+                professionalTextMergeEnabled = uiState.preferences.professionalTextMergeEnabled,
             ) {
                 StudyHubAppShell(viewModel = studyViewModel)
             }

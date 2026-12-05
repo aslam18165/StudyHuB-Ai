@@ -67,6 +67,7 @@ import com.example.domain.ChapterWithDetails
 import com.example.domain.VerificationStatus
 import com.example.ui.StudyHubUiState
 import com.example.ui.StudyHubViewModel
+import com.example.ui.components.AuthErrorBanner
 import com.example.ui.components.BackNavigationButton
 import com.example.ui.components.ChapterPrioritySelectorRow
 import com.example.ui.components.ChapterTopicModal
@@ -78,6 +79,10 @@ import com.example.ui.components.SectionHeaderRow
 import com.example.ui.components.SelectableChoiceChip
 import com.example.ui.components.StudyInfoDialog
 import com.example.ui.components.VerificationBadge
+import com.example.ui.components.studyCardBorder
+import com.example.ui.components.studyCardColors
+import com.example.ui.components.studyCardGlow
+import com.example.ui.theme.LocalStudyTextMerge
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -130,9 +135,11 @@ fun ChapterDetailsScreen(
         }
     }
 
+    val textMerge = LocalStudyTextMerge.current
+
     LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 36.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(textMerge.cardSpacing),
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
@@ -212,19 +219,22 @@ fun ChapterDetailsScreen(
             item {
                 Card(
                     shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth(),
+                    colors = studyCardColors(),
+                    border = studyCardBorder(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .studyCardGlow(20.dp),
                 ) {
                     Column(
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(textMerge.sectionSpacing),
+                        modifier = Modifier.padding(textMerge.cardPadding),
                     ) {
                         if (chapter.summaryBn.isNotBlank()) {
                             Text(
                                 text = chapter.summaryBn,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = textMerge.bodyTextAlign,
                             )
                         }
 
@@ -360,13 +370,15 @@ fun ChapterDetailsScreen(
             item {
                 Card(
                     shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth(),
+                    colors = studyCardColors(),
+                    border = studyCardBorder(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .studyCardGlow(18.dp),
                 ) {
                     Column(
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(textMerge.sectionSpacing),
+                        modifier = Modifier.padding(textMerge.cardPadding),
                     ) {
                         OutlinedTextField(
                             value = noteDraft,
@@ -415,15 +427,16 @@ fun ChapterDetailsScreen(
             item {
                 Card(
                     shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    colors = studyCardColors(),
+                    border = studyCardBorder(),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .studyCardGlow(18.dp)
                         .testTag("chapter_ai_draft_card"),
                 ) {
                     Column(
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(textMerge.sectionSpacing),
+                        modifier = Modifier.padding(textMerge.cardPadding),
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -446,8 +459,13 @@ fun ChapterDetailsScreen(
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = textMerge.bodyTextAlign,
                             )
                             if (!uiState.aiModeStatus.preferOfflineMode && !uiState.aiModeStatus.isSignedIn) {
+                                AuthErrorBanner(
+                                    errorMessage = uiState.authError,
+                                    onDismiss = { viewModel.clearAuthError() },
+                                )
                                 Button(
                                     enabled = !uiState.authActionBusy,
                                     onClick = { viewModel.signInWithGoogle(context) },
@@ -636,9 +654,11 @@ private fun TopicRowCard(
     onToggleBookmark: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val textMerge = LocalStudyTextMerge.current
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
@@ -647,7 +667,7 @@ private fun TopicRowCard(
         Row(
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(textMerge.cardPadding),
         ) {
             IconButton(
                 onClick = onToggleComplete,

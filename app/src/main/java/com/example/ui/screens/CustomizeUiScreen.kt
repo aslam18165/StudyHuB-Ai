@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BlurOn
 import androidx.compose.material.icons.filled.Flare
+import androidx.compose.material.icons.filled.FormatAlignJustify
 import androidx.compose.material.icons.filled.Gradient
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RestartAlt
@@ -68,8 +69,10 @@ import com.example.ui.components.BackNavigationButton
 import com.example.ui.components.StudyAmbientEffectShell
 import com.example.ui.components.lightingPaletteSwatches
 import com.example.ui.components.studyCardBorder
+import com.example.ui.components.studyCardColors
 import com.example.ui.components.studyCardContainerColor
 import com.example.ui.components.studyCardGlow
+import com.example.ui.theme.LocalStudyTextMerge
 import kotlin.math.roundToInt
 
 private val SELECTABLE_PRESETS = listOf(
@@ -182,6 +185,11 @@ fun CustomizeUiScreen(
                             } else {
                                 studyCardContainerColor(MaterialTheme.colorScheme.surface)
                             },
+                            contentColor = if (selected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
                             border = if (selected) {
                                 BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
                             } else {
@@ -237,7 +245,7 @@ fun CustomizeUiScreen(
         item {
             Card(
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = studyCardContainerColor()),
+                colors = studyCardColors(effects = effects),
                 border = studyCardBorder(effects),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -246,7 +254,11 @@ fun CustomizeUiScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Filled.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Text("গ্লো ও লাইটিং রঙের প্যালেট", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                        Text(
+                            text = "গ্লো ও লাইটিং রঙের প্যালেট",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
                     }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -261,7 +273,8 @@ fun CustomizeUiScreen(
                             )
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                                contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                                 border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
@@ -290,6 +303,7 @@ fun CustomizeUiScreen(
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                         ),
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                                     )
                                 }
                             }
@@ -302,7 +316,7 @@ fun CustomizeUiScreen(
         item {
             Card(
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = studyCardContainerColor()),
+                colors = studyCardColors(effects = effects),
                 border = studyCardBorder(effects),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -312,6 +326,7 @@ fun CustomizeUiScreen(
                     Text(
                         text = "ভিজ্যুয়াল ও লাইটিং ইফেক্ট",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                     EffectToggleRow(
                         icon = Icons.Filled.Flare,
@@ -345,6 +360,14 @@ fun CustomizeUiScreen(
                         onCheckedChange = { viewModel.setTouchSpotlightEnabled(it) },
                         testTag = "toggle_touch_spotlight",
                     )
+                    EffectToggleRow(
+                        icon = Icons.Filled.FormatAlignJustify,
+                        title = "৫. প্রফেশনাল টেক্সট মার্জ",
+                        subtitle = "একক ফন্ট, সমান জাস্টিফাইড মার্জিন ও কমপ্যাক্ট কার্ড",
+                        checked = uiState.preferences.professionalTextMergeEnabled,
+                        onCheckedChange = { viewModel.setProfessionalTextMergeEnabled(it) },
+                        testTag = "customize_toggle_text_merge",
+                    )
                 }
             }
         }
@@ -352,7 +375,7 @@ fun CustomizeUiScreen(
         item {
             Card(
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = studyCardContainerColor()),
+                colors = studyCardColors(effects = effects),
                 border = studyCardBorder(effects),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -362,6 +385,7 @@ fun CustomizeUiScreen(
                     Text(
                         text = "তীব্রতা, ব্লার ও গতি নিয়ন্ত্রণ",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
 
                     EffectSliderRow(
@@ -485,7 +509,7 @@ private fun LiveUiPreviewStage(effects: UiEffectSettings) {
 
                 Card(
                     shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = studyCardContainerColor()),
+                    colors = studyCardColors(effects = effects),
                     border = studyCardBorder(effects),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -521,11 +545,17 @@ private fun LiveUiPreviewStage(effects: UiEffectSettings) {
                             trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
                             strokeCap = StrokeCap.Round,
                         )
+                        val textMerge = LocalStudyTextMerge.current
                         Text(
-                            text = "ফ্রস্টেড গ্লাস ও এজ গ্লো কার্ডের ভেতরে বাংলা লেখার স্পষ্টতা প্রিভিউ",
+                            text = if (textMerge.enabled) {
+                                "টেক্সট মার্জ সক্রিয়: সমান ফন্ট ও জাস্টিফাইড মার্জিনে স্পষ্ট বাংলা পাঠযোগ্যতা"
+                            } else {
+                                "ফ্রস্টেড গ্লাস ও এজ গ্লো কার্ডের ভেতরে বাংলা লেখার স্পষ্টতা প্রিভিউ"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
+                            textAlign = textMerge.bodyTextAlign,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -558,7 +588,11 @@ private fun EffectToggleRow(
         ) {
             Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
             Column {
-                Text(title, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
                 Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

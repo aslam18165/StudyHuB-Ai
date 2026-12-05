@@ -32,6 +32,7 @@ import com.example.domain.DailyStudyGuidance
 import com.example.domain.DailyTargetPlannerUiState
 import com.example.domain.FlashcardDraftItem
 import com.example.domain.FocusProblemItem
+import com.example.domain.MaterialThemeStyle
 import com.example.domain.PracticeQuestionDraftItem
 import com.example.domain.QuestionType
 import com.example.domain.ScopedAiState
@@ -518,8 +519,16 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { prefsStore.setThemeMode(mode) }
     }
 
+    fun setMaterialThemeStyle(style: MaterialThemeStyle) {
+        viewModelScope.launch { prefsStore.setMaterialThemeStyle(style) }
+    }
+
     fun setThemeColorPreset(preset: ThemeColorPreset) {
         viewModelScope.launch { prefsStore.setThemeColorPreset(preset) }
+    }
+
+    fun setProfessionalTextMergeEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsStore.setProfessionalTextMergeEnabled(enabled) }
     }
 
     fun applyUiLightingPreset(preset: UiLightingPreset) {
@@ -603,6 +612,7 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
             authError.value = null
             when (val result = authManager.signInWithGoogle(activityContext)) {
                 is GoogleAuthManager.SignInResult.Success -> {
+                    authUserFlow.value = result.user
                     prefsStore.setPreferOfflineMode(false)
                     cachedAiCount.value = aiRepository.countCacheForUser(result.user.uid)
                 }

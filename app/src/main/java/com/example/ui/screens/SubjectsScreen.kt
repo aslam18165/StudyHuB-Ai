@@ -28,7 +28,6 @@ import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,8 +63,9 @@ import com.example.ui.components.PaperBadge
 import com.example.ui.components.SelectableChoiceChip
 import com.example.ui.components.StudyInfoDialog
 import com.example.ui.components.studyCardBorder
-import com.example.ui.components.studyCardContainerColor
+import com.example.ui.components.studyCardColors
 import com.example.ui.components.studyCardGlow
+import com.example.ui.theme.LocalStudyTextMerge
 
 private val SUBJECT_FILTERS = listOf("সবগুলো", "১ম পত্র", "২য় পত্র", "ব্যবসায় শিক্ষা", "আবশ্যিক")
 
@@ -124,6 +124,7 @@ fun SubjectsScreen(
                 .testTag("subjects_screen"),
         ) {
             val twoColumns = maxWidth >= 580.dp
+            val textMerge = LocalStudyTextMerge.current
             val rows = remember(filteredSubjects, twoColumns) {
                 if (twoColumns) filteredSubjects.chunked(2) else filteredSubjects.map { listOf(it) }
             }
@@ -135,7 +136,7 @@ fun SubjectsScreen(
                     top = 12.dp,
                     bottom = bottomContentPadding + 72.dp,
                 ),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(textMerge.cardSpacing),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 item {
@@ -262,10 +263,11 @@ private fun SubjectCardItem(
     modifier: Modifier = Modifier,
 ) {
     val sub = stat.subject
+    val textMerge = LocalStudyTextMerge.current
     Card(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = studyCardContainerColor()),
+        colors = studyCardColors(),
         border = studyCardBorder(),
         modifier = modifier
             .fillMaxWidth()
@@ -273,8 +275,8 @@ private fun SubjectCardItem(
             .testTag("subject_card_${sub.id}"),
     ) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(textMerge.sectionSpacing),
+            modifier = Modifier.padding(textMerge.cardPadding),
         ) {
             Row(
                 horizontalArrangement = Arrangement.SpaceBetween,

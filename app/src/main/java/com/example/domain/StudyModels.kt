@@ -10,6 +10,15 @@ enum class ThemeMode(val labelBn: String) {
     DARK("ডার্ক"),
 }
 
+enum class MaterialThemeStyle(
+    val labelBn: String,
+    val subtitleBn: String,
+) {
+    MATERIAL_YOU("Material You", "সিস্টেম ডাইনামিক রঙ"),
+    MATERIAL_3_CLASSIC("Material 3 ক্লাসিক", "বিশুদ্ধ M3 টোনাল স্টাইল"),
+    CUSTOM_ACCENT("কাস্টম রঙ", "পছন্দমতো অ্যাকসেন্ট প্যালেট"),
+}
+
 enum class ThemeColorPreset(val labelBn: String) {
     DYNAMIC("ডাইনামিক"),
     INDIGO("ইন্ডিগো"),

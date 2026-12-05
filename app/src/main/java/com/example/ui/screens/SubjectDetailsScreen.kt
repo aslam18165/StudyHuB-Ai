@@ -89,6 +89,10 @@ import com.example.ui.components.PaperBadge
 import com.example.ui.components.SelectableChoiceChip
 import com.example.ui.components.StudyInfoDialog
 import com.example.ui.components.VerificationBadge
+import com.example.ui.components.studyCardBorder
+import com.example.ui.components.studyCardColors
+import com.example.ui.components.studyCardGlow
+import com.example.ui.theme.LocalStudyTextMerge
 
 private enum class ChapterPriorityFilter(val labelBn: String) {
     ALL("সবগুলো"),
@@ -146,6 +150,8 @@ fun SubjectDetailsScreen(
         }
     }
 
+    val textMerge = LocalStudyTextMerge.current
+
     Scaffold(
         floatingActionButton = {
             if (subject != null) {
@@ -168,7 +174,7 @@ fun SubjectDetailsScreen(
                 top = 8.dp,
                 bottom = 96.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(textMerge.cardSpacing),
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
@@ -401,18 +407,20 @@ private fun ChapterRowCard(
     onToggleBookmark: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val textMerge = LocalStudyTextMerge.current
     Card(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        colors = studyCardColors(),
+        border = studyCardBorder(),
         modifier = Modifier
             .fillMaxWidth()
+            .studyCardGlow(18.dp)
             .testTag("chapter_card_${chapter.id}"),
     ) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(textMerge.sectionSpacing),
+            modifier = Modifier.padding(textMerge.cardPadding),
         ) {
             Row(
                 verticalAlignment = Alignment.Top,
@@ -446,6 +454,7 @@ private fun ChapterRowCard(
                             text = chapter.summaryBn,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = textMerge.bodyTextAlign,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )

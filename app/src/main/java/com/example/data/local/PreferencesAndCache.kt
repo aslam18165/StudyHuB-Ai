@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.domain.DailyIntensity
+import com.example.domain.MaterialThemeStyle
 import com.example.domain.ThemeColorPreset
 import com.example.domain.ThemeMode
 import com.example.domain.UiEffectSettings
@@ -26,7 +27,9 @@ private val Context.studyPrefsDataStore: DataStore<Preferences> by preferencesDa
 
 data class StudyPreferencesData(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val materialThemeStyle: MaterialThemeStyle = MaterialThemeStyle.MATERIAL_YOU,
     val themeColorPreset: ThemeColorPreset = ThemeColorPreset.DYNAMIC,
+    val professionalTextMergeEnabled: Boolean = false,
     val dailyIntensity: DailyIntensity = DailyIntensity.BALANCED,
     val targetDays: Int? = null,
     val dailyStudyMinutes: Int? = null,
@@ -39,7 +42,9 @@ class StudyPreferencesStore(context: Context) {
 
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val MATERIAL_THEME_STYLE = stringPreferencesKey("material_theme_style")
         val THEME_COLOR_PRESET = stringPreferencesKey("theme_color_preset")
+        val PROFESSIONAL_TEXT_MERGE = booleanPreferencesKey("professional_text_merge")
         val DAILY_INTENSITY = stringPreferencesKey("daily_intensity")
         val TARGET_DAYS = intPreferencesKey("target_days")
         val DAILY_STUDY_MINUTES = intPreferencesKey("daily_study_minutes")
@@ -62,6 +67,14 @@ class StudyPreferencesStore(context: Context) {
         val preset = prefs[Keys.THEME_COLOR_PRESET]?.let { raw ->
             ThemeColorPreset.entries.firstOrNull { it.name == raw }
         } ?: ThemeColorPreset.DYNAMIC
+        val materialStyle = prefs[Keys.MATERIAL_THEME_STYLE]?.let { raw ->
+            MaterialThemeStyle.entries.firstOrNull { it.name == raw }
+        } ?: if (preset == ThemeColorPreset.DYNAMIC) {
+            MaterialThemeStyle.MATERIAL_YOU
+        } else {
+            MaterialThemeStyle.CUSTOM_ACCENT
+        }
+        val professionalTextMerge = prefs[Keys.PROFESSIONAL_TEXT_MERGE] ?: false
         val intensity = prefs[Keys.DAILY_INTENSITY]?.let { raw ->
             DailyIntensity.entries.firstOrNull { it.name == raw }
         } ?: DailyIntensity.BALANCED
@@ -93,7 +106,9 @@ class StudyPreferencesStore(context: Context) {
 
         StudyPreferencesData(
             themeMode = mode,
+            materialThemeStyle = materialStyle,
             themeColorPreset = preset,
+            professionalTextMergeEnabled = professionalTextMerge,
             dailyIntensity = intensity,
             targetDays = targetDays,
             dailyStudyMinutes = dailyStudyMinutes,
@@ -106,8 +121,32 @@ class StudyPreferencesStore(context: Context) {
         dataStore.edit { it[Keys.THEME_MODE] = mode.name }
     }
 
+    suspend fun setMaterialThemeStyle(style: MaterialThemeStyle) {
+        dataStore.edit { prefs ->
+            prefs[Keys.MATERIAL_THEME_STYLE] = style.name
+            if (style == MaterialThemeStyle.MATERIAL_YOU) {
+                prefs[Keys.THEME_COLOR_PRESET] = ThemeColorPreset.DYNAMIC.name
+            } else if (style == MaterialThemeStyle.CUSTOM_ACCENT &&
+                prefs[Keys.THEME_COLOR_PRESET] == ThemeColorPreset.DYNAMIC.name
+            ) {
+                prefs[Keys.THEME_COLOR_PRESET] = ThemeColorPreset.INDIGO.name
+            }
+        }
+    }
+
     suspend fun setThemeColorPreset(preset: ThemeColorPreset) {
-        dataStore.edit { it[Keys.THEME_COLOR_PRESET] = preset.name }
+        dataStore.edit { prefs ->
+            prefs[Keys.THEME_COLOR_PRESET] = preset.name
+            prefs[Keys.MATERIAL_THEME_STYLE] = if (preset == ThemeColorPreset.DYNAMIC) {
+                MaterialThemeStyle.MATERIAL_YOU.name
+            } else {
+                MaterialThemeStyle.CUSTOM_ACCENT.name
+            }
+        }
+    }
+
+    suspend fun setProfessionalTextMergeEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.PROFESSIONAL_TEXT_MERGE] = enabled }
     }
 
     suspend fun setDailyIntensity(intensity: DailyIntensity) {

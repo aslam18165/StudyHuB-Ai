@@ -34,7 +34,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -57,11 +56,13 @@ import com.example.data.local.GuidanceEngine
 import com.example.domain.AiModeStatus
 import com.example.domain.AiTaskState
 import com.example.domain.PracticeQuestionDraftItem
+import com.example.ui.components.AuthErrorBanner
 import com.example.ui.components.SelectableChoiceChip
 import com.example.ui.components.studyCardBorder
-import com.example.ui.components.studyCardContainerColor
+import com.example.ui.components.studyCardColors
 import com.example.ui.components.studyCardGlow
 import com.example.ui.theme.LocalStudySemanticColors
+import com.example.ui.theme.LocalStudyTextMerge
 
 @Composable
 fun AiQuizGeneratorCard(
@@ -70,18 +71,21 @@ fun AiQuizGeneratorCard(
     hintText: String,
     aiModeStatus: AiModeStatus,
     authActionBusy: Boolean,
+    authError: String? = null,
     liveQuizState: AiTaskState<List<PracticeQuestionDraftItem>>,
     onSelectCount: (Int) -> Unit,
     onHintChange: (String) -> Unit,
     onGenerateQuiz: (Boolean) -> Unit,
     onSignIn: () -> Unit,
+    onDismissAuthError: () -> Unit = {},
     onOpenAiSettings: () -> Unit,
 ) {
     val isLoading = liveQuizState is AiTaskState.Loading
+    val textMerge = LocalStudyTextMerge.current
 
     Card(
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = studyCardContainerColor()),
+        colors = studyCardColors(),
         border = studyCardBorder(),
         modifier = Modifier
             .fillMaxWidth()
@@ -166,8 +170,13 @@ fun AiQuizGeneratorCard(
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = textMerge.bodyTextAlign,
                         )
                         if (!aiModeStatus.preferOfflineMode && !aiModeStatus.isSignedIn) {
+                            AuthErrorBanner(
+                                errorMessage = authError,
+                                onDismiss = onDismissAuthError,
+                            )
                             Button(
                                 enabled = !authActionBusy,
                                 onClick = onSignIn,
@@ -262,6 +271,7 @@ fun LiveAiQuizRunnerCard(
     onRestartQuiz: () -> Unit,
 ) {
     val semantic = LocalStudySemanticColors.current
+    val textMerge = LocalStudyTextMerge.current
     val safeIndex = currentIndex.coerceIn(0, maxOf(0, drafts.lastIndex))
     val activeDraft = drafts[safeIndex]
     val answeredCount = drafts.count { selectedAnswers.containsKey(it.id) }
@@ -276,16 +286,19 @@ fun LiveAiQuizRunnerCard(
     val allSaved = drafts.all { it.id in savedDraftIds }
     val wrongUnsavedCount = wrongDrafts.count { it.id !in savedDraftIds }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(textMerge.cardSpacing)) {
         Card(
             shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = studyCardContainerColor()),
+            colors = studyCardColors(),
             border = studyCardBorder(),
             modifier = Modifier
                 .fillMaxWidth()
                 .studyCardGlow(18.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(14.dp)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(textMerge.sectionSpacing),
+                modifier = Modifier.padding(textMerge.cardPadding),
+            ) {
                 Row(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
@@ -294,6 +307,7 @@ fun LiveAiQuizRunnerCard(
                     Text(
                         text = "AI লাইভ প্রশ্ন ${GuidanceEngine.toBanglaDigits(safeIndex + 1)} / ${GuidanceEngine.toBanglaDigits(drafts.size)}",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
                         text = "সঠিক: ${GuidanceEngine.toBanglaDigits(correctCount)}/${GuidanceEngine.toBanglaDigits(answeredCount)}",
@@ -492,6 +506,7 @@ private fun LiveAiMcqQuestionCard(
     onSaveQuestion: () -> Unit,
 ) {
     val semantic = LocalStudySemanticColors.current
+    val textMerge = LocalStudyTextMerge.current
     val options = listOf(
         "A" to draft.optionA,
         "B" to draft.optionB,
@@ -503,7 +518,7 @@ private fun LiveAiMcqQuestionCard(
 
     Card(
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = studyCardContainerColor()),
+        colors = studyCardColors(),
         border = studyCardBorder(),
         modifier = Modifier
             .fillMaxWidth()
@@ -511,8 +526,8 @@ private fun LiveAiMcqQuestionCard(
             .testTag("live_ai_mcq_card"),
     ) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(textMerge.sectionSpacing),
+            modifier = Modifier.padding(textMerge.cardPadding),
         ) {
             Row(
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -631,6 +646,7 @@ private fun LiveAiMcqQuestionCard(
                                 text = draft.explanationText,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = textMerge.bodyTextAlign,
                             )
                         }
                     }
@@ -646,17 +662,20 @@ fun QuizWeaknessAnalysisCard(
     totalCount: Int,
     aiModeStatus: AiModeStatus,
     authActionBusy: Boolean,
+    authError: String? = null,
     analysisState: AiTaskState<String>,
     onRequestAnalysis: (Boolean) -> Unit,
     onDismissAnalysis: () -> Unit,
     onSignIn: () -> Unit,
+    onDismissAuthError: () -> Unit = {},
     onOpenAiSettings: () -> Unit,
 ) {
     if (answeredCount == 0 || totalCount == 0) return
+    val textMerge = LocalStudyTextMerge.current
 
     Card(
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = studyCardContainerColor()),
+        colors = studyCardColors(),
         border = studyCardBorder(),
         modifier = Modifier
             .fillMaxWidth()
@@ -664,8 +683,8 @@ fun QuizWeaknessAnalysisCard(
             .testTag("quiz_weakness_analysis_card"),
     ) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(textMerge.sectionSpacing),
+            modifier = Modifier.padding(textMerge.cardPadding),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -692,8 +711,13 @@ fun QuizWeaknessAnalysisCard(
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = textMerge.bodyTextAlign,
                 )
                 if (!aiModeStatus.preferOfflineMode && !aiModeStatus.isSignedIn) {
+                    AuthErrorBanner(
+                        errorMessage = authError,
+                        onDismiss = onDismissAuthError,
+                    )
                     Button(
                         enabled = !authActionBusy,
                         onClick = onSignIn,
@@ -776,7 +800,8 @@ fun QuizWeaknessAnalysisCard(
                                     text = analysisState.data,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.padding(12.dp),
+                                    textAlign = textMerge.bodyTextAlign,
+                                    modifier = Modifier.padding(textMerge.cardPadding),
                                 )
                             }
                         }

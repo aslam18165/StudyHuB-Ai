@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.FormatAlignJustify
 import androidx.compose.material.icons.filled.ListAlt
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Palette
@@ -44,7 +45,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -71,18 +72,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.domain.AiTaskState
+import com.example.domain.MaterialThemeStyle
 import com.example.domain.ThemeColorPreset
 import com.example.domain.ThemeMode
 import com.example.ui.StudyHubUiState
 import com.example.ui.StudyHubViewModel
+import com.example.ui.components.AuthErrorBanner
 import com.example.ui.components.ConfirmDestructiveDialog
 import com.example.ui.components.InfoIconButton
 import com.example.ui.components.SelectableChoiceChip
 import com.example.ui.components.StudyGoalDialog
 import com.example.ui.components.StudyInfoDialog
 import com.example.ui.components.studyCardBorder
-import com.example.ui.components.studyCardContainerColor
+import com.example.ui.components.studyCardColors
 import com.example.ui.components.studyCardGlow
+import com.example.ui.theme.LocalStudyTextMerge
 import com.example.ui.theme.swatchColorForPreset
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -149,10 +153,11 @@ fun SettingsScreen(
     }
 
     val remainingChapters = maxOf(0, uiState.summaryStats.totalChapters - uiState.summaryStats.completedChapters)
+    val textMerge = LocalStudyTextMerge.current
 
     LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = bottomContentPadding),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(textMerge.cardSpacing),
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
@@ -223,7 +228,7 @@ fun SettingsScreen(
             Card(
                 onClick = onOpenUiCustomization,
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = studyCardContainerColor()),
+                colors = studyCardColors(effects = effects),
                 border = studyCardBorder(effects),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -291,16 +296,20 @@ fun SettingsScreen(
         item {
             Card(
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = studyCardContainerColor()),
+                colors = studyCardColors(),
                 border = studyCardBorder(),
                 modifier = Modifier
                     .fillMaxWidth()
                     .studyCardGlow(18.dp),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(16.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(textMerge.cardPadding)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Filled.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Text("থিম ও রঙের পছন্দ", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                        Text(
+                            text = "থিম, Material 3 ও টেক্সট লেআউট",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         ThemeMode.entries.forEach { mode ->
@@ -314,6 +323,55 @@ fun SettingsScreen(
                             )
                         }
                     }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Material 3 থিম স্টাইল",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            MaterialThemeStyle.entries.forEach { style ->
+                                val selected = uiState.preferences.materialThemeStyle == style
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                                    contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                    ),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { viewModel.setMaterialThemeStyle(style) }
+                                        .testTag("material_style_${style.name}"),
+                                ) {
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(1.dp),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    ) {
+                                        Text(
+                                            text = style.labelBn,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        Text(
+                                            text = style.subtitleBn,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (selected) {
+                                                MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -323,7 +381,8 @@ fun SettingsScreen(
                             val swatch = swatchColorForPreset(preset)
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                                contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                                 border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
@@ -348,10 +407,52 @@ fun SettingsScreen(
                                             Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
                                         }
                                     }
-                                    Text(preset.labelBn, style = MaterialTheme.typography.labelSmall)
+                                    Text(
+                                        text = preset.labelBn,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                    )
                                 }
                             }
                         }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.FormatAlignJustify,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                            Column {
+                                Text(
+                                    text = "প্রফেশনাল টেক্সট মার্জ",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = "অন করলে সব লেখা এক ফন্ট, সমান জাস্টিফাইড মার্জিন ও কমপ্যাক্ট কার্ডে সাজাবে",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = textMerge.bodyTextAlign,
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = uiState.preferences.professionalTextMergeEnabled,
+                            onCheckedChange = { viewModel.setProfessionalTextMergeEnabled(it) },
+                            modifier = Modifier.testTag("settings_text_merge_switch"),
+                        )
                     }
                 }
             }
@@ -360,7 +461,7 @@ fun SettingsScreen(
         item {
             Card(
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = studyCardContainerColor()),
+                colors = studyCardColors(),
                 border = studyCardBorder(),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -398,14 +499,18 @@ fun SettingsScreen(
         item {
             Card(
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = studyCardContainerColor()),
+                colors = studyCardColors(),
                 border = studyCardBorder(),
                 modifier = Modifier
                     .fillMaxWidth()
                     .studyCardGlow(18.dp),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(16.dp)) {
-                    Text("দ্রুত মোড সুইচ", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(textMerge.cardPadding)) {
+                    Text(
+                        text = "দ্রুত মোড সুইচ",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -414,7 +519,7 @@ fun SettingsScreen(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
                             Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Column {
-                                Text("অনলাইন Gemini AI মোড", style = MaterialTheme.typography.bodyMedium)
+                                Text("অনলাইন Gemini AI মোড", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                                 Text("Google সাইন-ইন সহ AI খসড়া ও কৌশল", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
@@ -432,7 +537,7 @@ fun SettingsScreen(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
                             Icon(Icons.Filled.CloudOff, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
                             Column {
-                                Text("১০০% অফলাইন মোড", style = MaterialTheme.typography.bodyMedium)
+                                Text("১০০% অফলাইন মোড", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                                 Text("কোনো নেটওয়ার্ক ছাড়াই শুধু লোকাল স্টাডি", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
@@ -442,11 +547,17 @@ fun SettingsScreen(
                             modifier = Modifier.testTag("settings_offline_switch"),
                         )
                     }
+                    AuthErrorBanner(
+                        errorMessage = uiState.authError,
+                        onDismiss = { viewModel.clearAuthError() },
+                    )
                     if (!uiState.aiModeStatus.isSignedIn) {
                         Button(
                             enabled = !uiState.authActionBusy,
                             onClick = { viewModel.signInWithGoogle(context) },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_google_signin_button"),
                         ) {
                             Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
@@ -460,16 +571,20 @@ fun SettingsScreen(
         item {
             Card(
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = studyCardContainerColor()),
+                colors = studyCardColors(),
                 border = studyCardBorder(),
                 modifier = Modifier
                     .fillMaxWidth()
                     .studyCardGlow(18.dp),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(16.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(textMerge.cardPadding)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Filled.Backup, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Text("ব্যাকআপ, এক্সপোর্ট ও রিসেট", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                        Text(
+                            text = "ব্যাকআপ, এক্সপোর্ট ও রিসেট",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(
@@ -545,7 +660,7 @@ fun SettingsScreen(
                         onClick = { showResetDialog = true },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.errorContainer,
-                            contentColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
                         ),
                         modifier = Modifier
                             .fillMaxWidth()

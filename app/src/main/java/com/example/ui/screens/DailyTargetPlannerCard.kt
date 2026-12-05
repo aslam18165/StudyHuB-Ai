@@ -74,12 +74,14 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.ui.StudyHubUiState
+import com.example.ui.components.AuthErrorBanner
 import com.example.ui.components.SelectableChoiceChip
 import com.example.ui.components.studyCardBorder
-import com.example.ui.components.studyCardContainerColor
+import com.example.ui.components.studyCardColors
 import com.example.ui.components.studyCardGlow
 import com.example.ui.formatStudyMinutesBn
 import com.example.ui.theme.LocalStudySemanticColors
+import com.example.ui.theme.LocalStudyTextMerge
 import kotlin.math.roundToInt
 
 private val QUICK_TIME_PRESETS_MIN = listOf(60, 120, 180, 240)
@@ -99,12 +101,14 @@ fun DailyTargetPlannerCard(
     onResetCustomPlan: () -> Unit,
     onDismissError: () -> Unit,
     onSignIn: () -> Unit,
+    onDismissAuthError: () -> Unit = {},
     onOpenAiSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val planner = uiState.dailyTargetPlanner
     val guidance = uiState.dailyStudyGuidance
     val semantic = LocalStudySemanticColors.current
+    val textMerge = LocalStudyTextMerge.current
     val savedMinutes = uiState.preferences.dailyStudyMinutes ?: 120
 
     var sliderMinutes by remember { mutableIntStateOf(savedMinutes) }
@@ -122,15 +126,15 @@ fun DailyTargetPlannerCard(
     ) {
         Card(
             shape = RoundedCornerShape(22.dp),
-            colors = CardDefaults.cardColors(containerColor = studyCardContainerColor()),
+            colors = studyCardColors(),
             border = studyCardBorder(),
             modifier = Modifier
                 .fillMaxWidth()
                 .studyCardGlow(22.dp),
         ) {
             Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(textMerge.sectionSpacing),
+                modifier = Modifier.padding(textMerge.cardPadding),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -254,12 +258,14 @@ fun DailyTargetPlannerCard(
                             text = guidance.summaryBn,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = textMerge.bodyTextAlign,
                         )
                         if (guidance.dailyPaceNoteBn.isNotBlank() && guidance.dailyPaceNoteBn != guidance.summaryBn) {
                             Text(
                                 text = guidance.dailyPaceNoteBn,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = textMerge.bodyTextAlign,
                             )
                         }
                     }
@@ -391,6 +397,10 @@ fun DailyTargetPlannerCard(
                             }
                             if (!uiState.aiModeStatus.isAiActive) {
                                 if (!uiState.aiModeStatus.preferOfflineMode && !uiState.aiModeStatus.isSignedIn) {
+                                    AuthErrorBanner(
+                                        errorMessage = uiState.authError,
+                                        onDismiss = onDismissAuthError,
+                                    )
                                     Button(
                                         enabled = !uiState.authActionBusy,
                                         onClick = onSignIn,

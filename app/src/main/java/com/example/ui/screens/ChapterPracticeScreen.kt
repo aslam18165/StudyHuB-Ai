@@ -54,12 +54,14 @@ import com.example.domain.AiTaskState
 import com.example.domain.QuestionType
 import com.example.ui.StudyHubUiState
 import com.example.ui.StudyHubViewModel
+import com.example.ui.components.AuthErrorBanner
 import com.example.ui.components.BackNavigationButton
 import com.example.ui.components.ConfirmDestructiveDialog
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.InfoIconButton
 import com.example.ui.components.SelectableChoiceChip
 import com.example.ui.components.StudyInfoDialog
+import com.example.ui.theme.LocalStudyTextMerge
 
 private enum class PracticeQuestionFilter(val labelBn: String) {
     ALL("সবগুলো"),
@@ -111,10 +113,11 @@ fun ChapterPracticeScreen(
     val practiceDraftState = remember(uiState.practiceDraftState, chapterId) {
         if (uiState.practiceDraftState.targetId == chapterId) uiState.practiceDraftState.state else AiTaskState.Idle
     }
+    val textMerge = LocalStudyTextMerge.current
 
     LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 36.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(textMerge.cardSpacing),
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
@@ -216,6 +219,14 @@ fun ChapterPracticeScreen(
                         }
                     }
                 }
+                if (!uiState.authError.isNullOrBlank()) {
+                    item {
+                        AuthErrorBanner(
+                            errorMessage = uiState.authError,
+                            onDismiss = { viewModel.clearAuthError() },
+                        )
+                    }
+                }
 
                 when (flashcardDraftState) {
                     is AiTaskState.Loading -> {
@@ -235,13 +246,20 @@ fun ChapterPracticeScreen(
                         item {
                             Card(
                                 shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                ),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(14.dp)) {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(textMerge.sectionSpacing),
+                                    modifier = Modifier.padding(textMerge.cardPadding),
+                                ) {
                                     Text(
                                         text = "AI ফ্ল্যাশকার্ড খসড়া — সংরক্ষণ করতে টিক দিন:",
                                         style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                     )
                                     flashcardDraftState.data.forEach { d ->
                                         Surface(
@@ -383,13 +401,20 @@ fun ChapterPracticeScreen(
                         item {
                             Card(
                                 shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                ),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(14.dp)) {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(textMerge.sectionSpacing),
+                                    modifier = Modifier.padding(textMerge.cardPadding),
+                                ) {
                                     Text(
                                         text = "AI প্রশ্ন খসড়া — সেভ করতে টিক দিন:",
                                         style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                     )
                                     practiceDraftState.data.forEach { d ->
                                         Surface(

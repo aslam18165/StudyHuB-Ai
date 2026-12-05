@@ -91,3 +91,72 @@ val StudyHubTypography = Typography(
         lineHeight = 15.sp,
     ),
 )
+
+val StudyHubMergedTypography = Typography(
+    headlineMedium = TextStyle(
+        fontFamily = StudyHubBodyFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 22.sp,
+        lineHeight = 29.sp,
+    ),
+    headlineSmall = TextStyle(
+        fontFamily = StudyHubBodyFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 19.sp,
+        lineHeight = 26.sp,
+    ),
+    titleLarge = TextStyle(
+        fontFamily = StudyHubBodyFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 17.sp,
+        lineHeight = 24.sp,
+    ),
+    titleMedium = TextStyle(
+        fontFamily = StudyHubBodyFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 15.sp,
+        lineHeight = 22.sp,
+    ),
+    titleSmall = TextStyle(
+        fontFamily = StudyHubBodyFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 13.5.sp,
+        lineHeight = 19.sp,
+    ),
+    bodyLarge = TextStyle(
+        fontFamily = StudyHubBodyFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 14.5.sp,
+        lineHeight = 21.sp,
+    ),
+    bodyMedium = TextStyle(
+        fontFamily = StudyHubBodyFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 13.5.sp,
+        lineHeight = 19.5.sp,
+    ),
+    bodySmall = TextStyle(
+        fontFamily = StudyHubBodyFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 12.sp,
+        lineHeight = 17.5.sp,
+    ),
+    labelLarge = TextStyle(
+        fontFamily = StudyHubBodyFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 13.sp,
+        lineHeight = 17.sp,
+    ),
+    labelMedium = TextStyle(
+        fontFamily = StudyHubBodyFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 12.sp,
+        lineHeight = 15.5.sp,
+    ),
+    labelSmall = TextStyle(
+        fontFamily = StudyHubBodyFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.sp,
+        lineHeight = 14.5.sp,
+    ),
+)

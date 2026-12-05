@@ -50,6 +50,7 @@ import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.InfoIconButton
 import com.example.ui.components.SelectableChoiceChip
 import com.example.ui.components.StudyInfoDialog
+import com.example.ui.theme.LocalStudyTextMerge
 
 private enum class RevisionTab(val labelBn: String) {
     QUIZ("অনুশীলন কুইজ"),
@@ -166,10 +167,11 @@ fun RevisionQuizScreen(
         if (chapterIdsForFilter == null) uiState.flashcards
         else uiState.flashcards.filter { it.chapterId in chapterIdsForFilter }
     }
+    val textMerge = LocalStudyTextMerge.current
 
     LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 36.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(textMerge.cardSpacing),
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
@@ -343,6 +345,7 @@ fun RevisionQuizScreen(
                                 totalCount = quizQuestions.size,
                                 aiModeStatus = uiState.aiModeStatus,
                                 authActionBusy = uiState.authActionBusy,
+                                authError = uiState.authError,
                                 analysisState = uiState.quizAnalysisState,
                                 onRequestAnalysis = { force ->
                                     viewModel.requestQuizWeaknessAnalysis(
@@ -355,6 +358,7 @@ fun RevisionQuizScreen(
                                 },
                                 onDismissAnalysis = { viewModel.clearQuizWeaknessAnalysis() },
                                 onSignIn = { viewModel.signInWithGoogle(context) },
+                                onDismissAuthError = { viewModel.clearAuthError() },
                                 onOpenAiSettings = onOpenAiSettings,
                             )
                         }
@@ -367,6 +371,7 @@ fun RevisionQuizScreen(
                             hintText = aiHintText,
                             aiModeStatus = uiState.aiModeStatus,
                             authActionBusy = uiState.authActionBusy,
+                            authError = uiState.authError,
                             liveQuizState = uiState.liveAiQuizState,
                             onSelectCount = { aiQuestionCount = it },
                             onHintChange = { aiHintText = it },
@@ -380,6 +385,7 @@ fun RevisionQuizScreen(
                                 )
                             },
                             onSignIn = { viewModel.signInWithGoogle(context) },
+                            onDismissAuthError = { viewModel.clearAuthError() },
                             onOpenAiSettings = onOpenAiSettings,
                         )
                     }
@@ -456,6 +462,7 @@ fun RevisionQuizScreen(
                                 totalCount = drafts.size,
                                 aiModeStatus = uiState.aiModeStatus,
                                 authActionBusy = uiState.authActionBusy,
+                                authError = uiState.authError,
                                 analysisState = uiState.quizAnalysisState,
                                 onRequestAnalysis = { force ->
                                     viewModel.requestQuizWeaknessAnalysis(
@@ -468,6 +475,7 @@ fun RevisionQuizScreen(
                                 },
                                 onDismissAnalysis = { viewModel.clearQuizWeaknessAnalysis() },
                                 onSignIn = { viewModel.signInWithGoogle(context) },
+                                onDismissAuthError = { viewModel.clearAuthError() },
                                 onOpenAiSettings = onOpenAiSettings,
                             )
                         }

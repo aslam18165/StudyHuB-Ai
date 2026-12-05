@@ -24,7 +24,6 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -56,9 +55,11 @@ import com.example.data.local.GuidanceEngine
 import com.example.data.local.PracticeQuestionEntity
 import com.example.data.local.SubjectEntity
 import com.example.ui.components.studyCardBorder
+import com.example.ui.components.studyCardColors
 import com.example.ui.components.studyCardContainerColor
 import com.example.ui.components.studyCardGlow
 import com.example.ui.theme.LocalStudySemanticColors
+import com.example.ui.theme.LocalStudyTextMerge
 
 @Composable
 fun RevisionSummaryStatGrid(
@@ -83,6 +84,7 @@ private fun QuizStatBox(value: String, label: String, modifier: Modifier = Modif
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = studyCardContainerColor(),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         border = studyCardBorder(),
         modifier = modifier.studyCardGlow(14.dp),
     ) {
@@ -214,6 +216,7 @@ fun InteractiveQuizRunnerCard(
     onRestartQuiz: () -> Unit,
 ) {
     val semantic = LocalStudySemanticColors.current
+    val textMerge = LocalStudyTextMerge.current
     val safeIndex = currentIndex.coerceIn(0, maxOf(0, questions.lastIndex))
     val activeQuestion = questions[safeIndex]
     val answeredCount = questions.count { selectedAnswers.containsKey(it.id) }
@@ -222,16 +225,19 @@ fun InteractiveQuizRunnerCard(
         ans.equals(q.correctAnswer.trim(), ignoreCase = true)
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(textMerge.cardSpacing)) {
         Card(
             shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = studyCardContainerColor()),
+            colors = studyCardColors(),
             border = studyCardBorder(),
             modifier = Modifier
                 .fillMaxWidth()
                 .studyCardGlow(18.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(14.dp)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(textMerge.sectionSpacing),
+                modifier = Modifier.padding(textMerge.cardPadding),
+            ) {
                 Row(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
@@ -240,6 +246,7 @@ fun InteractiveQuizRunnerCard(
                     Text(
                         text = "প্রশ্ন ${GuidanceEngine.toBanglaDigits(safeIndex + 1)} / ${GuidanceEngine.toBanglaDigits(questions.size)}",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
                         text = "সঠিক: ${GuidanceEngine.toBanglaDigits(correctCount)}/${GuidanceEngine.toBanglaDigits(answeredCount)}",

@@ -12,6 +12,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CardColors
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -357,12 +359,22 @@ fun studyCardContainerColor(
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val blurRatio = effects.glassBlurLevel.coerceIn(0f, 1f)
     val alpha = if (isDark) {
-        (0.84f - 0.26f * blurRatio).coerceIn(0.56f, 0.88f)
+        (0.88f - 0.18f * blurRatio).coerceIn(0.70f, 0.90f)
     } else {
-        (0.88f - 0.22f * blurRatio).coerceIn(0.64f, 0.92f)
+        (0.92f - 0.14f * blurRatio).coerceIn(0.78f, 0.94f)
     }
     return baseColor.copy(alpha = alpha)
 }
+
+@Composable
+fun studyCardColors(
+    baseColor: Color = MaterialTheme.colorScheme.surface,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    effects: UiEffectSettings = LocalStudyUiEffects.current,
+): CardColors = CardDefaults.cardColors(
+    containerColor = studyCardContainerColor(baseColor, effects),
+    contentColor = contentColor,
+)
 
 @Composable
 fun studyCardBorder(
