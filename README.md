@@ -1,8 +1,8 @@
-# 📚 Study Mestudy
+# 📚 Studyhub
 
 ### Learn Smarter. Achieve More.
 
-**Study Mestudy** is a dedicated learning application designed for **HSC Business Studies students in Bangladesh**.
+**Studyhub** is a dedicated learning application designed for **HSC Business Studies students in Bangladesh**.
 
 It provides an organized learning environment with subject management, study notes, bookmarks, revision tools, daily goals, and AI-powered learning assistance.
 
@@ -128,7 +128,7 @@ flutter run
 
 ## 🤖 Gemini AI Integration
 
-Study Mestudy uses the **Google Gemini API** to provide AI-powered learning assistance.
+Studyhub uses the **Google Gemini API** to provide AI-powered learning assistance.
 
 **Requirements:**
 - A valid Gemini API key.
@@ -177,9 +177,9 @@ We aim to combine modern technology, AI assistance, and a comfortable reading ex
 
 ## 👨‍💻 Developer
 
-**Developed by:** Aslam ( ##Havoc 🥱)
+**Developed by:** Aslam( #Havoc🥱)
 
-**Project Name:** Study Mestudy
+**Project Name:** StudyHuB
 
 **Repository:** [StudyHub](https://github.com/aslamdesktop83-cloud/StudyHub)
 
