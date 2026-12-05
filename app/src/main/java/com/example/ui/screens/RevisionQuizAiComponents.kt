@@ -166,44 +166,21 @@ fun AiQuizGeneratorCard(
                             text = if (aiModeStatus.preferOfflineMode) {
                                 "অফলাইন মোড চালু আছে। লাইভ AI কুইজ তৈরি করতে অনলাইন মোড সক্রিয় করুন।"
                             } else {
-                                "লাইভ AI কুইজ তৈরি করতে অনুগ্রহ করে Google অ্যাকাউন্ট দিয়ে সাইন-ইন করুন।"
+                                "নিজস্ব Gemini API Key মোড নির্বাচিত আছে। সেটিংস থেকে API Key যুক্ত করুন অথবা Firebase AI চালু করুন।"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface,
                             textAlign = textMerge.bodyTextAlign,
                         )
-                        if (!aiModeStatus.preferOfflineMode && !aiModeStatus.isSignedIn) {
-                            AuthErrorBanner(
-                                errorMessage = authError,
-                                onDismiss = onDismissAuthError,
-                            )
-                            Button(
-                                enabled = !authActionBusy,
-                                onClick = onSignIn,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("ai_quiz_signin_button"),
-                            ) {
-                                if (authActionBusy) {
-                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                } else {
-                                    Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, modifier = Modifier.size(16.dp))
-                                }
-                                Spacer(Modifier.width(6.dp))
-                                Text(if (authActionBusy) "সাইন-ইন হচ্ছে..." else "Google দিয়ে সাইন-ইন করুন")
-                            }
-                        } else {
-                            OutlinedButton(
-                                onClick = onOpenAiSettings,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .minimumInteractiveComponentSize(),
-                            ) {
-                                Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("AI মোড সেটিংস খুলুন")
-                            }
+                        OutlinedButton(
+                            onClick = onOpenAiSettings,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize(),
+                        ) {
+                            Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("AI মোড সেটিংস খুলুন")
                         }
                     }
                 }
@@ -707,33 +684,17 @@ fun QuizWeaknessAnalysisCard(
                     text = if (aiModeStatus.preferOfflineMode) {
                         "অফলাইন মোড চালু আছে। দুর্বলতা বিশ্লেষণ ও পরামর্শ পেতে অনলাইন মোড চালু করুন।"
                     } else {
-                        "দুর্বলতা বিশ্লেষণ পেতে Google দিয়ে সাইন-ইন করুন।"
+                        "নিজস্ব Gemini API Key মোড নির্বাচিত আছে। সেটিংস থেকে Key যোগ করুন অথবা Firebase AI চালু করুন।"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = textMerge.bodyTextAlign,
                 )
-                if (!aiModeStatus.preferOfflineMode && !aiModeStatus.isSignedIn) {
-                    AuthErrorBanner(
-                        errorMessage = authError,
-                        onDismiss = onDismissAuthError,
-                    )
-                    Button(
-                        enabled = !authActionBusy,
-                        onClick = onSignIn,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .minimumInteractiveComponentSize(),
-                    ) {
-                        Text(if (authActionBusy) "সাইন-ইন হচ্ছে..." else "Google দিয়ে সাইন-ইন করুন")
-                    }
-                } else {
-                    OutlinedButton(
-                        onClick = onOpenAiSettings,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("AI মোড সেটিংস")
-                    }
+                OutlinedButton(
+                    onClick = onOpenAiSettings,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("AI মোড সেটিংস")
                 }
             } else {
                 when (analysisState) {

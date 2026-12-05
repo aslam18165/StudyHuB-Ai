@@ -664,19 +664,13 @@ private fun AddChapterBottomSheet(
                         text = if (preferOfflineMode) {
                             "অফলাইন মোড চালু আছে। AI সাজেশন পেতে AI মোড সেটিংস খুলুন।"
                         } else {
-                            "AI দিয়ে অনুপস্থিত অধ্যায়ের তালিকা তৈরি করতে Google সাইন-ইন করুন।"
+                            "নিজস্ব Gemini API Key মোড নির্বাচিত আছে। সেটিংস থেকে API Key যুক্ত করুন অথবা Firebase AI চালু করুন।"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (!preferOfflineMode && !isSignedIn) {
-                        Button(enabled = !authActionBusy, onClick = onSignIn, modifier = Modifier.fillMaxWidth()) {
-                            Text(if (authActionBusy) "সাইন-ইন হচ্ছে..." else "Google দিয়ে সাইন-ইন করুন")
-                        }
-                    } else {
-                        OutlinedButton(onClick = onOpenAiSettings, modifier = Modifier.fillMaxWidth()) {
-                            Text("AI মোড সেটিংস খুলুন")
-                        }
+                    OutlinedButton(onClick = onOpenAiSettings, modifier = Modifier.fillMaxWidth()) {
+                        Text("AI মোড সেটিংস খুলুন")
                     }
                 } else {
                     when (suggestionState) {

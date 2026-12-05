@@ -1,5 +1,11 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -31,6 +37,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
@@ -63,6 +71,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -333,26 +342,26 @@ fun ModeStatusPill(
     providerLabel: String = "Gemini AI",
     modifier: Modifier = Modifier,
 ) {
-    val active = !preferOffline && isAiReady && isSignedIn
-    val needsLogin = !preferOffline && !isSignedIn
+    val active = !preferOffline && isAiReady
+    val needsSetup = !preferOffline && !isAiReady
     val bg = when {
         active -> MaterialTheme.colorScheme.primaryContainer
-        needsLogin -> MaterialTheme.colorScheme.tertiaryContainer
+        needsSetup -> MaterialTheme.colorScheme.tertiaryContainer
         else -> MaterialTheme.colorScheme.surfaceVariant
     }
     val fg = when {
         active -> MaterialTheme.colorScheme.onPrimaryContainer
-        needsLogin -> MaterialTheme.colorScheme.onTertiaryContainer
+        needsSetup -> MaterialTheme.colorScheme.onTertiaryContainer
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val icon = when {
         active -> Icons.Filled.AutoAwesome
-        needsLogin -> Icons.AutoMirrored.Filled.Login
+        needsSetup -> Icons.Filled.Settings
         else -> Icons.Filled.CloudOff
     }
     val text = when {
         active -> "$providerLabel প্রস্তুত"
-        needsLogin -> "AI লগইন"
+        needsSetup -> "AI সেটআপ"
         else -> "অফলাইন"
     }
 
@@ -647,18 +656,21 @@ fun SubjectProgressRingCard(
 fun WeeklyStreakStripCard(
     streak: StudyStreakSummary,
     modifier: Modifier = Modifier,
+    initiallyExpanded: Boolean = false,
 ) {
-    Surface(
+    var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
+
+    Card(
+        onClick = { expanded = !expanded },
         shape = RoundedCornerShape(16.dp),
-        color = studyCardContainerColor(),
-        contentColor = MaterialTheme.colorScheme.onSurface,
+        colors = studyCardColors(),
         border = studyCardBorder(),
         modifier = modifier
             .fillMaxWidth()
             .studyCardGlow(16.dp)
             .testTag("weekly_streak_card"),
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -685,8 +697,8 @@ fun WeeklyStreakStripCard(
                     }
                     Column {
                         Text(
-                            text = "সাপ্তাহিক পড়ার ধারাবাহিকতা",
-                            style = MaterialTheme.typography.titleSmall,
+                            text = "স্টাডি ধারাবাহিকতা",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
@@ -696,69 +708,96 @@ fun WeeklyStreakStripCard(
                         )
                     }
                 }
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text(
-                        text = "${GuidanceEngine.toBanglaDigits(streak.currentStreakDays)} দিন স্ট্রিক",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                    ) {
+                        Text(
+                            text = "${GuidanceEngine.toBanglaDigits(streak.currentStreakDays)} দিন স্ট্রিক",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                    Icon(
+                        imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        contentDescription = if (expanded) "সংক্ষিপ্ত করুন" else "বিস্তারিত দেখুন",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
 
-            if (streak.weekDays.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    streak.weekDays.forEach { day ->
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+            AnimatedVisibility(
+                visible = expanded,
+                enter = fadeIn(tween(200)) + expandVertically(tween(220)),
+                exit = fadeOut(tween(150)) + shrinkVertically(tween(200)),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (streak.weekDays.isNotEmpty()) {
+                        Spacer(Modifier.height(2.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text(
-                                text = day.dayShortBn,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = if (day.isToday) FontWeight.Bold else FontWeight.Medium,
-                                ),
-                                color = if (day.isToday) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            )
-                            val circleBg = when {
-                                day.isActive -> MaterialTheme.colorScheme.primary
-                                day.isToday -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-                                else -> MaterialTheme.colorScheme.surfaceVariant
-                            }
-                            val circleBorder = when {
-                                day.isActive || day.isToday -> MaterialTheme.colorScheme.primary
-                                else -> MaterialTheme.colorScheme.outlineVariant
-                            }
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(CircleShape)
-                                    .background(circleBg)
-                                    .border(1.dp, circleBorder, CircleShape),
-                            ) {
-                                if (day.isActive) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Check,
-                                        contentDescription = "${day.dayShortBn} সক্রিয়",
-                                        tint = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.size(16.dp),
+                            streak.weekDays.forEach { day ->
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = day.dayShortBn,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = if (day.isToday) FontWeight.Bold else FontWeight.Medium,
+                                        ),
+                                        color = if (day.isToday) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
                                     )
+                                    val circleBg = when {
+                                        day.isActive -> MaterialTheme.colorScheme.primary
+                                        day.isToday -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                                        else -> MaterialTheme.colorScheme.surfaceVariant
+                                    }
+                                    val circleBorder = when {
+                                        day.isActive || day.isToday -> MaterialTheme.colorScheme.primary
+                                        else -> MaterialTheme.colorScheme.outlineVariant
+                                    }
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clip(CircleShape)
+                                            .background(circleBg)
+                                            .border(1.dp, circleBorder, CircleShape),
+                                    ) {
+                                        if (day.isActive) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Check,
+                                                contentDescription = "${day.dayShortBn} সক্রিয়",
+                                                tint = MaterialTheme.colorScheme.onPrimary,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
+                    Text(
+                        text = if (streak.currentStreakDays > 0) {
+                            "দারুণ! প্রতিদিন অন্তত ১টি অধ্যায়, টপিক বা কুইজ অনুশীলন করলে আপনার ধারাবাহিকতা বজায় থাকবে।"
+                        } else {
+                            "আজকের যেকোনো একটি অধ্যায় বা কুইজ অনুশীলন করে আপনার স্টাডি স্ট্রিক শুরু করুন।"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }

@@ -1,7 +1,17 @@
 package com.example.data.local
 
+import com.example.domain.AiEngineMode
+import com.example.domain.AiModelSelection
 import com.example.domain.ChapterPriority
+import com.example.domain.DailyIntensity
+import com.example.domain.MaterialThemeStyle
 import com.example.domain.QuestionType
+import com.example.domain.TextMergeMode
+import com.example.domain.ThemeColorPreset
+import com.example.domain.ThemeMode
+import com.example.domain.UiEffectSettings
+import com.example.domain.UiLightingPalette
+import com.example.domain.UiLightingPreset
 import com.example.domain.VerificationStatus
 import org.json.JSONArray
 import org.json.JSONObject
@@ -11,7 +21,7 @@ import java.util.Locale
 
 object BackupExportManager {
     private const val BACKUP_FORMAT_TAG = "STUDYHUB_HSC_OFFLINE_BACKUP"
-    private const val BACKUP_SCHEMA_VERSION = 3
+    private const val BACKUP_SCHEMA_VERSION = 4
 
     fun serializeToJson(
         subjects: List<SubjectEntity>,
@@ -20,6 +30,7 @@ object BackupExportManager {
         flashcards: List<FlashcardEntity>,
         practiceQuestions: List<PracticeQuestionEntity>,
         activityDays: List<StudyActivityDayEntity>,
+        preferences: BackupPreferencesSnapshot? = null,
         exportedAt: Long = System.currentTimeMillis(),
     ): String {
         val chaptersBySubject = chapters.groupBy { it.subjectId }
@@ -115,13 +126,45 @@ object BackupExportManager {
             )
         }
 
-        return JSONObject()
+        val rootObj = JSONObject()
             .put("app", BACKUP_FORMAT_TAG)
             .put("schemaVersion", BACKUP_SCHEMA_VERSION)
             .put("exportedAt", exportedAt)
             .put("subjects", subjectsArray)
             .put("activityDays", activityArray)
-            .toString(2)
+
+        if (preferences != null) {
+            val prefsObj = JSONObject()
+                .put("dailyIntensity", preferences.dailyIntensity.name)
+                .put("themeMode", preferences.themeMode.name)
+                .put("materialThemeStyle", preferences.materialThemeStyle.name)
+                .put("themeColorPreset", preferences.themeColorPreset.name)
+                .put("textMergeMode", preferences.textMergeMode.name)
+                .put("aiModelSelection", preferences.aiModelSelection.name)
+                .put("aiEngineMode", preferences.aiEngineMode.name)
+                .put("preferOfflineMode", preferences.preferOfflineMode)
+            preferences.targetDays?.let { prefsObj.put("targetDays", it) }
+            preferences.dailyStudyMinutes?.let { prefsObj.put("dailyStudyMinutes", it) }
+            preferences.uiEffects?.let { ui ->
+                prefsObj.put(
+                    "uiEffects",
+                    JSONObject()
+                        .put("preset", ui.preset.name)
+                        .put("palette", ui.palette.name)
+                        .put("edgeGlowEnabled", ui.edgeGlowEnabled)
+                        .put("gradientLightingEnabled", ui.gradientLightingEnabled)
+                        .put("glassmorphismEnabled", ui.glassmorphismEnabled)
+                        .put("cardTransparency", ui.cardTransparency.toDouble())
+                        .put("glassBlurLevel", ui.glassBlurLevel.toDouble())
+                        .put("glowIntensity", ui.glowIntensity.toDouble())
+                        .put("animationSpeed", ui.animationSpeed.toDouble())
+                        .put("touchSpotlightEnabled", ui.touchSpotlightEnabled)
+                )
+            }
+            rootObj.put("preferences", prefsObj)
+        }
+
+        return rootObj.toString(2)
     }
 
     private fun asVerificationStatus(raw: String?, fallback: VerificationStatus): VerificationStatus =
@@ -134,8 +177,9 @@ object BackupExportManager {
         if (raw == QuestionType.CQ.name) QuestionType.CQ else QuestionType.MCQ
 
     fun parseBackupJson(rawJson: String): BackupPayload {
+        val cleanedJson = rawJson.trim().removePrefix("\uFEFF")
         val root = try {
-            JSONObject(rawJson.trim())
+            JSONObject(cleanedJson)
         } catch (_: Exception) {
             throw IllegalArgumentException(
                 "ব্যাকআপ JSON ফাইলটি পড়া যায়নি। অনুগ্রহ করে বৈধ JSON ফাইল নির্বাচন করুন।"
@@ -297,11 +341,69 @@ object BackupExportManager {
             )
         }
 
+        val parsedPreferences = root.optJSONObject("preferences")?.let { prefsObj ->
+            val uiObj = prefsObj.optJSONObject("uiEffects")
+            val parsedUiEffects = uiObj?.let { u ->
+                val preset = UiLightingPreset.entries.firstOrNull { it.name == u.optString("preset") }
+                    ?: UiLightingPreset.FROST_STUDIO
+                val palette = UiLightingPalette.entries.firstOrNull { it.name == u.optString("palette") }
+                    ?: UiLightingPalette.AUTO_THEME
+                UiEffectSettings(
+                    preset = preset,
+                    palette = palette,
+                    edgeGlowEnabled = u.optBoolean("edgeGlowEnabled", true),
+                    gradientLightingEnabled = u.optBoolean("gradientLightingEnabled", true),
+                    glassmorphismEnabled = u.optBoolean("glassmorphismEnabled", true),
+                    cardTransparency = u.optDouble("cardTransparency", 0.18).toFloat().coerceIn(0f, 1f),
+                    glassBlurLevel = u.optDouble("glassBlurLevel", 0.55).toFloat().coerceIn(0f, 1f),
+                    glowIntensity = u.optDouble("glowIntensity", 0.60).toFloat().coerceIn(0.15f, 1f),
+                    animationSpeed = u.optDouble("animationSpeed", 1.0).toFloat().coerceIn(0.25f, 2.5f),
+                    touchSpotlightEnabled = u.optBoolean("touchSpotlightEnabled", true),
+                )
+            }
+            BackupPreferencesSnapshot(
+                dailyIntensity = DailyIntensity.entries.firstOrNull {
+                    it.name == prefsObj.optString("dailyIntensity")
+                } ?: DailyIntensity.BALANCED,
+                targetDays = if (prefsObj.has("targetDays")) {
+                    prefsObj.optInt("targetDays").takeIf { it in 1..730 }
+                } else {
+                    null
+                },
+                dailyStudyMinutes = if (prefsObj.has("dailyStudyMinutes")) {
+                    prefsObj.optInt("dailyStudyMinutes").takeIf { it in 30..480 }
+                } else {
+                    null
+                },
+                themeMode = ThemeMode.entries.firstOrNull {
+                    it.name == prefsObj.optString("themeMode")
+                } ?: ThemeMode.SYSTEM,
+                materialThemeStyle = MaterialThemeStyle.entries.firstOrNull {
+                    it.name == prefsObj.optString("materialThemeStyle")
+                } ?: MaterialThemeStyle.MATERIAL_YOU,
+                themeColorPreset = ThemeColorPreset.entries.firstOrNull {
+                    it.name == prefsObj.optString("themeColorPreset")
+                } ?: ThemeColorPreset.DYNAMIC,
+                textMergeMode = TextMergeMode.entries.firstOrNull {
+                    it.name == prefsObj.optString("textMergeMode")
+                } ?: TextMergeMode.OFF,
+                aiModelSelection = AiModelSelection.entries.firstOrNull {
+                    it.name == prefsObj.optString("aiModelSelection")
+                } ?: AiModelSelection.AUTO,
+                aiEngineMode = AiEngineMode.entries.firstOrNull {
+                    it.name == prefsObj.optString("aiEngineMode")
+                } ?: AiEngineMode.FIREBASE_AI_LOGIC,
+                preferOfflineMode = prefsObj.optBoolean("preferOfflineMode", false),
+                uiEffects = parsedUiEffects,
+            )
+        }
+
         return BackupPayload(
             schemaVersion = schemaVersion,
             exportedAt = exportedAt,
             subjects = subjectNodes,
             activityDays = activityDays,
+            preferences = parsedPreferences,
         )
     }
 

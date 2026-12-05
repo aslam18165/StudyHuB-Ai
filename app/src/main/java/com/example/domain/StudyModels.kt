@@ -17,6 +17,7 @@ enum class MaterialThemeStyle(
     MATERIAL_YOU("Material You", "সিস্টেম ডাইনামিক রঙ"),
     MATERIAL_3_CLASSIC("Material 3 ক্লাসিক", "বিশুদ্ধ M3 টোনাল স্টাইল"),
     CUSTOM_ACCENT("কাস্টম রঙ", "পছন্দমতো অ্যাকসেন্ট প্যালেট"),
+    PAPER_SEPIA("পেপার / সেপিয়া", "বই পড়ার আরামদায়ক থিম"),
 }
 
 enum class ThemeColorPreset(val labelBn: String) {
@@ -26,6 +27,41 @@ enum class ThemeColorPreset(val labelBn: String) {
     PURPLE("পার্পল"),
     TEAL("টিল"),
     AMBER("অ্যাম্বার"),
+    ROSE("রোজ"),
+}
+
+enum class TextMergeMode(
+    val labelBn: String,
+    val shortTagBn: String,
+    val subtitleBn: String,
+) {
+    OFF(
+        labelBn = "সাধারণ",
+        shortTagBn = "স্ট্যান্ডার্ড",
+        subtitleBn = "স্বাভাবিক হেডিং ও বডি ফন্ট এবং স্ট্যান্ডার্ড স্পেসিং",
+    ),
+    COMPACT(
+        labelBn = "কম্প্যাক্ট",
+        shortTagBn = "দ্রুত রিভিশন",
+        subtitleBn = "একক ফন্ট, ঘন জাস্টিফাইড প্যারা ও এক স্ক্রিনে বেশি তথ্য",
+    ),
+    READER_FOCUS(
+        labelBn = "রিডার ফোকাস",
+        shortTagBn = "আরামদায়ক পড়া",
+        subtitleBn = "বড় বাংলা লেখা, প্রশস্ত লাইন গ্যাপ ও চোখে আরামদায়ক মার্জিন",
+    ),
+    ACADEMIC(
+        labelBn = "একাডেমিক",
+        shortTagBn = "বই ও নোট স্টাইল",
+        subtitleBn = "সুসংগঠিত হেডিং, ফরমাল জাস্টিফাইড লেআউট ও সুষম স্পেসিং",
+    );
+
+    val isEnabled: Boolean get() = this != OFF
+
+    companion object {
+        val activeModes: List<TextMergeMode>
+            get() = listOf(COMPACT, READER_FOCUS, ACADEMIC)
+    }
 }
 
 enum class UiLightingPreset(
@@ -326,11 +362,66 @@ data class AuthUserSummary(
     val photoUrl: String?,
 )
 
+enum class AiEngineMode(
+    val labelBn: String,
+    val subtitleBn: String,
+) {
+    FIREBASE_AI_LOGIC("Firebase AI (লগইন ছাড়াই)", "Google লগইন ছাড়াই সরাসরি অ্যাপ থেকে চলবে"),
+    CUSTOM_API_KEY("নিজস্ব Gemini API Key", "আপনার Google AI Studio Key দিয়ে সরাসরি চলবে"),
+}
+
+enum class AiTaskTier {
+    LIGHTWEIGHT,
+    BALANCED,
+    DEEP_REASONING,
+}
+
+enum class AiModelSelection(
+    val labelBn: String,
+    val badgeBn: String,
+    val subtitleBn: String,
+    val fixedModelId: String?,
+) {
+    AUTO(
+        labelBn = "অটো (স্মার্ট নির্বাচন)",
+        badgeBn = "স্মার্ট",
+        subtitleBn = "সহজ কাজে দ্রুত ও গভীর প্রশ্নে শক্তিশালী মডেল নিজেই বেছে নেবে",
+        fixedModelId = null,
+    ),
+    GEMINI_4_HYDROGEN(
+        labelBn = "Gemini 4 Hydrogen",
+        badgeBn = "ভারসাম্যপূর্ণ",
+        subtitleBn = "দৈনন্দিন নোট, সারাংশ ও পরিকল্পনার জন্য নির্ভরযোগ্য প্রধান মডেল",
+        fixedModelId = "gemini-4-hydrogen",
+    ),
+    GEMINI_3_8_FLASH(
+        labelBn = "Gemini 3.8 Flash",
+        badgeBn = "দ্রুত",
+        subtitleBn = "মাঝারি জটিল কাজে দ্রুত ও পরিচ্ছন্ন উত্তর তৈরির জন্য উপযোগী",
+        fixedModelId = "gemini-3.8-flash",
+    ),
+    GEMINI_3_5_FLASH_LITE(
+        labelBn = "Gemini 3.5 Flash Lite",
+        badgeBn = "সবচেয়ে হালকা",
+        subtitleBn = "কম সময়ে ও কম ডেটায় দ্রুত টিপস ও সংক্ষিপ্ত উত্তর",
+        fixedModelId = "gemini-3.5-flash-lite",
+    ),
+    GEMINI_4_ARGON(
+        labelBn = "Gemini 4 Argon",
+        badgeBn = "গভীর বিশ্লেষণ",
+        subtitleBn = "জটিল সৃজনশীল প্রশ্ন, কুইজ ও বিশদ ব্যাখ্যার জন্য উচ্চ ক্ষমতাসম্পন্ন",
+        fixedModelId = "gemini-4-argon",
+    );
+}
+
 data class AiModeStatus(
     val preferOfflineMode: Boolean,
     val isSignedIn: Boolean,
     val isAiActive: Boolean,
     val activeProviderLabel: String,
+    val engineMode: AiEngineMode = AiEngineMode.FIREBASE_AI_LOGIC,
+    val modelSelection: AiModelSelection = AiModelSelection.AUTO,
+    val hasCustomApiKey: Boolean = false,
 )
 
 sealed interface AiTaskState<out T> {

@@ -235,61 +235,18 @@ fun ChapterTopicModal(
                                     preferOfflineMode ->
                                         "অফলাইন মোড চালু থাকায় স্বয়ংক্রিয় AI অধ্যায় তালিকা লোড করা যাচ্ছে না। আপনি নিজে অনুপস্থিত অধ্যায় যোগ করতে বা AI মোড পরিবর্তন করতে পারেন।"
                                     else ->
-                                        "যেসব অধ্যায় এখনো দেওয়া নেই সেগুলো AI দিয়ে স্বয়ংক্রিয়ভাবে দেখতে Google অ্যাকাউন্ট দিয়ে সাইন-ইন করুন, অথবা নিচ থেকে নিজে অধ্যায় যোগ করুন।"
+                                        "নিজস্ব Gemini API Key মোড নির্বাচিত আছে। সেটিংস থেকে API Key যুক্ত করুন অথবা Firebase AI চালু করুন।"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
-                            if (!authError.isNullOrBlank()) {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.errorContainer,
-                                    shape = RoundedCornerShape(10.dp),
-                                ) {
-                                    Row(
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                                    ) {
-                                        Text(
-                                            text = authError,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.error,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        TextButton(onClick = onClearAuthError) {
-                                            Text("বন্ধ")
-                                        }
-                                    }
-                                }
-                            }
-                            if (!preferOfflineMode && !isSignedIn) {
-                                Button(
-                                    enabled = !authActionBusy,
-                                    onClick = onSignInWithGoogle,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    if (authActionBusy) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(16.dp),
-                                            strokeWidth = 2.dp,
-                                        )
-                                    } else {
-                                        Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    }
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(if (authActionBusy) "সাইন-ইন হচ্ছে..." else "Google অ্যাকাউন্ট দিয়ে সাইন-ইন করুন")
-                                }
-                            } else {
-                                OutlinedButton(
-                                    onClick = onOpenAiSettings,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("AI ও অফলাইন মোড সেটিংস খুলুন")
-                                }
+                            OutlinedButton(
+                                onClick = onOpenAiSettings,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("AI ও অফলাইন মোড সেটিংস খুলুন")
                             }
                         }
                     }

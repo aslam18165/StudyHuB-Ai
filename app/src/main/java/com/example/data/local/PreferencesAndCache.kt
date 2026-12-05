@@ -9,8 +9,11 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.domain.AiEngineMode
+import com.example.domain.AiModelSelection
 import com.example.domain.DailyIntensity
 import com.example.domain.MaterialThemeStyle
+import com.example.domain.TextMergeMode
 import com.example.domain.ThemeColorPreset
 import com.example.domain.ThemeMode
 import com.example.domain.UiEffectSettings
@@ -29,13 +32,19 @@ data class StudyPreferencesData(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val materialThemeStyle: MaterialThemeStyle = MaterialThemeStyle.MATERIAL_YOU,
     val themeColorPreset: ThemeColorPreset = ThemeColorPreset.DYNAMIC,
-    val professionalTextMergeEnabled: Boolean = false,
+    val textMergeMode: TextMergeMode = TextMergeMode.OFF,
+    val lastActiveTextMergeMode: TextMergeMode = TextMergeMode.COMPACT,
     val dailyIntensity: DailyIntensity = DailyIntensity.BALANCED,
     val targetDays: Int? = null,
     val dailyStudyMinutes: Int? = null,
     val preferOfflineMode: Boolean = false,
+    val aiEngineMode: AiEngineMode = AiEngineMode.FIREBASE_AI_LOGIC,
+    val aiModelSelection: AiModelSelection = AiModelSelection.AUTO,
+    val customGeminiApiKey: String = "",
     val uiEffects: UiEffectSettings = UiEffectSettings(),
-)
+) {
+    val professionalTextMergeEnabled: Boolean get() = textMergeMode.isEnabled
+}
 
 class StudyPreferencesStore(context: Context) {
     private val dataStore = context.applicationContext.studyPrefsDataStore
@@ -45,10 +54,15 @@ class StudyPreferencesStore(context: Context) {
         val MATERIAL_THEME_STYLE = stringPreferencesKey("material_theme_style")
         val THEME_COLOR_PRESET = stringPreferencesKey("theme_color_preset")
         val PROFESSIONAL_TEXT_MERGE = booleanPreferencesKey("professional_text_merge")
+        val TEXT_MERGE_MODE = stringPreferencesKey("text_merge_mode")
+        val LAST_ACTIVE_TEXT_MERGE_MODE = stringPreferencesKey("last_active_text_merge_mode")
         val DAILY_INTENSITY = stringPreferencesKey("daily_intensity")
         val TARGET_DAYS = intPreferencesKey("target_days")
         val DAILY_STUDY_MINUTES = intPreferencesKey("daily_study_minutes")
         val PREFER_OFFLINE_MODE = booleanPreferencesKey("prefer_offline_mode")
+        val AI_ENGINE_MODE = stringPreferencesKey("ai_engine_mode")
+        val AI_MODEL_SELECTION = stringPreferencesKey("ai_model_selection")
+        val CUSTOM_GEMINI_API_KEY = stringPreferencesKey("custom_gemini_api_key")
         val UI_PRESET = stringPreferencesKey("ui_preset")
         val UI_PALETTE = stringPreferencesKey("ui_palette")
         val UI_EDGE_GLOW = booleanPreferencesKey("ui_edge_glow")
@@ -75,13 +89,29 @@ class StudyPreferencesStore(context: Context) {
         } else {
             MaterialThemeStyle.CUSTOM_ACCENT
         }
-        val professionalTextMerge = prefs[Keys.PROFESSIONAL_TEXT_MERGE] ?: false
+        val lastActiveTextMerge = prefs[Keys.LAST_ACTIVE_TEXT_MERGE_MODE]?.let { raw ->
+            TextMergeMode.entries.firstOrNull { it.name == raw }
+        }?.takeIf { it.isEnabled } ?: TextMergeMode.COMPACT
+        val textMergeMode = prefs[Keys.TEXT_MERGE_MODE]?.let { raw ->
+            TextMergeMode.entries.firstOrNull { it.name == raw }
+        } ?: if (prefs[Keys.PROFESSIONAL_TEXT_MERGE] == true) {
+            TextMergeMode.COMPACT
+        } else {
+            TextMergeMode.OFF
+        }
         val intensity = prefs[Keys.DAILY_INTENSITY]?.let { raw ->
             DailyIntensity.entries.firstOrNull { it.name == raw }
         } ?: DailyIntensity.BALANCED
         val targetDays = prefs[Keys.TARGET_DAYS]?.takeIf { it in 1..730 }
         val dailyStudyMinutes = prefs[Keys.DAILY_STUDY_MINUTES]?.takeIf { it in 30..480 }
         val preferOffline = prefs[Keys.PREFER_OFFLINE_MODE] ?: false
+        val aiEngineMode = prefs[Keys.AI_ENGINE_MODE]?.let { raw ->
+            AiEngineMode.entries.firstOrNull { it.name == raw }
+        } ?: AiEngineMode.FIREBASE_AI_LOGIC
+        val aiModelSelection = prefs[Keys.AI_MODEL_SELECTION]?.let { raw ->
+            AiModelSelection.entries.firstOrNull { it.name == raw }
+        } ?: AiModelSelection.AUTO
+        val customGeminiApiKey = prefs[Keys.CUSTOM_GEMINI_API_KEY].orEmpty().trim()
 
         val uiPreset = prefs[Keys.UI_PRESET]?.let { raw ->
             UiLightingPreset.entries.firstOrNull { it.name == raw }
@@ -110,11 +140,15 @@ class StudyPreferencesStore(context: Context) {
             themeMode = mode,
             materialThemeStyle = materialStyle,
             themeColorPreset = preset,
-            professionalTextMergeEnabled = professionalTextMerge,
+            textMergeMode = textMergeMode,
+            lastActiveTextMergeMode = lastActiveTextMerge,
             dailyIntensity = intensity,
             targetDays = targetDays,
             dailyStudyMinutes = dailyStudyMinutes,
             preferOfflineMode = preferOffline,
+            aiEngineMode = aiEngineMode,
+            aiModelSelection = aiModelSelection,
+            customGeminiApiKey = customGeminiApiKey,
             uiEffects = uiEffects,
         )
     }
@@ -147,8 +181,29 @@ class StudyPreferencesStore(context: Context) {
         }
     }
 
+    suspend fun setTextMergeMode(mode: TextMergeMode) {
+        dataStore.edit { prefs ->
+            prefs[Keys.TEXT_MERGE_MODE] = mode.name
+            prefs[Keys.PROFESSIONAL_TEXT_MERGE] = mode.isEnabled
+            if (mode.isEnabled) {
+                prefs[Keys.LAST_ACTIVE_TEXT_MERGE_MODE] = mode.name
+            }
+        }
+    }
+
     suspend fun setProfessionalTextMergeEnabled(enabled: Boolean) {
-        dataStore.edit { it[Keys.PROFESSIONAL_TEXT_MERGE] = enabled }
+        dataStore.edit { prefs ->
+            if (enabled) {
+                val restored = prefs[Keys.LAST_ACTIVE_TEXT_MERGE_MODE]?.let { raw ->
+                    TextMergeMode.entries.firstOrNull { it.name == raw }
+                }?.takeIf { it.isEnabled } ?: TextMergeMode.COMPACT
+                prefs[Keys.TEXT_MERGE_MODE] = restored.name
+                prefs[Keys.PROFESSIONAL_TEXT_MERGE] = true
+            } else {
+                prefs[Keys.TEXT_MERGE_MODE] = TextMergeMode.OFF.name
+                prefs[Keys.PROFESSIONAL_TEXT_MERGE] = false
+            }
+        }
     }
 
     suspend fun setDailyIntensity(intensity: DailyIntensity) {
@@ -177,6 +232,84 @@ class StudyPreferencesStore(context: Context) {
 
     suspend fun setPreferOfflineMode(preferOffline: Boolean) {
         dataStore.edit { it[Keys.PREFER_OFFLINE_MODE] = preferOffline }
+    }
+
+    suspend fun setAiEngineMode(mode: AiEngineMode) {
+        dataStore.edit { prefs ->
+            prefs[Keys.AI_ENGINE_MODE] = mode.name
+            prefs[Keys.PREFER_OFFLINE_MODE] = false
+        }
+    }
+
+    suspend fun setAiModelSelection(selection: AiModelSelection) {
+        dataStore.edit { prefs ->
+            prefs[Keys.AI_MODEL_SELECTION] = selection.name
+        }
+    }
+
+    suspend fun restorePreferencesFromBackup(snapshot: BackupPreferencesSnapshot) {
+        dataStore.edit { prefs ->
+            prefs[Keys.DAILY_INTENSITY] = snapshot.dailyIntensity.name
+            if (snapshot.targetDays != null && snapshot.targetDays > 0) {
+                prefs[Keys.TARGET_DAYS] = snapshot.targetDays.coerceIn(1, 730)
+            } else {
+                prefs.remove(Keys.TARGET_DAYS)
+            }
+            if (snapshot.dailyStudyMinutes != null && snapshot.dailyStudyMinutes > 0) {
+                prefs[Keys.DAILY_STUDY_MINUTES] = snapshot.dailyStudyMinutes.coerceIn(30, 480)
+            } else {
+                prefs.remove(Keys.DAILY_STUDY_MINUTES)
+            }
+            prefs[Keys.THEME_MODE] = snapshot.themeMode.name
+            prefs[Keys.MATERIAL_THEME_STYLE] = snapshot.materialThemeStyle.name
+            prefs[Keys.THEME_COLOR_PRESET] = snapshot.themeColorPreset.name
+            prefs[Keys.TEXT_MERGE_MODE] = snapshot.textMergeMode.name
+            prefs[Keys.PROFESSIONAL_TEXT_MERGE] = snapshot.textMergeMode.isEnabled
+            if (snapshot.textMergeMode.isEnabled) {
+                prefs[Keys.LAST_ACTIVE_TEXT_MERGE_MODE] = snapshot.textMergeMode.name
+            }
+            prefs[Keys.AI_MODEL_SELECTION] = snapshot.aiModelSelection.name
+            prefs[Keys.AI_ENGINE_MODE] = snapshot.aiEngineMode.name
+            prefs[Keys.PREFER_OFFLINE_MODE] = snapshot.preferOfflineMode
+
+            snapshot.uiEffects?.let { ui ->
+                prefs[Keys.UI_PRESET] = ui.preset.name
+                prefs[Keys.UI_PALETTE] = ui.palette.name
+                prefs[Keys.UI_EDGE_GLOW] = ui.edgeGlowEnabled
+                prefs[Keys.UI_GRADIENT_LIGHTING] = ui.gradientLightingEnabled
+                prefs[Keys.UI_GLASSMORPHISM] = ui.glassmorphismEnabled
+                prefs[Keys.UI_CARD_TRANSPARENCY] = ui.cardTransparency.coerceIn(0f, 1f)
+                prefs[Keys.UI_GLASS_BLUR] = ui.glassBlurLevel.coerceIn(0f, 1f)
+                prefs[Keys.UI_GLOW_INTENSITY] = ui.glowIntensity.coerceIn(0.15f, 1f)
+                prefs[Keys.UI_ANIMATION_SPEED] = ui.animationSpeed.coerceIn(0.25f, 2.5f)
+                prefs[Keys.UI_TOUCH_SPOTLIGHT] = ui.touchSpotlightEnabled
+            }
+        }
+    }
+
+    suspend fun saveCustomGeminiApiKey(apiKey: String) {
+        val cleaned = apiKey.trim()
+        dataStore.edit { prefs ->
+            if (cleaned.isBlank()) {
+                prefs.remove(Keys.CUSTOM_GEMINI_API_KEY)
+                if (prefs[Keys.AI_ENGINE_MODE] == AiEngineMode.CUSTOM_API_KEY.name) {
+                    prefs[Keys.AI_ENGINE_MODE] = AiEngineMode.FIREBASE_AI_LOGIC.name
+                }
+            } else {
+                prefs[Keys.CUSTOM_GEMINI_API_KEY] = cleaned
+                prefs[Keys.AI_ENGINE_MODE] = AiEngineMode.CUSTOM_API_KEY.name
+                prefs[Keys.PREFER_OFFLINE_MODE] = false
+            }
+        }
+    }
+
+    suspend fun clearCustomGeminiApiKey() {
+        dataStore.edit { prefs ->
+            prefs.remove(Keys.CUSTOM_GEMINI_API_KEY)
+            if (prefs[Keys.AI_ENGINE_MODE] == AiEngineMode.CUSTOM_API_KEY.name) {
+                prefs[Keys.AI_ENGINE_MODE] = AiEngineMode.FIREBASE_AI_LOGIC.name
+            }
+        }
     }
 
     suspend fun applyUiPreset(preset: UiLightingPreset) {

@@ -28,10 +28,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.BuildCircle
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Compress
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Flag
@@ -42,6 +44,7 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -74,6 +77,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.domain.AiTaskState
 import com.example.domain.MaterialThemeStyle
+import com.example.domain.TextMergeMode
 import com.example.domain.ThemeColorPreset
 import com.example.domain.ThemeMode
 import com.example.ui.StudyHubUiState
@@ -112,46 +116,24 @@ fun SettingsScreen(
     val exportJsonLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json"),
     ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        runCatching {
-            val json = viewModel.exportBackupJson()
-            context.contentResolver.openOutputStream(uri)?.use { out ->
-                out.write(json.toByteArray(Charsets.UTF_8))
-            }
-        }.onSuccess {
-            viewModel.notifyBackupSuccess("সম্পূর্ণ অফলাইন ব্যাকআপ JSON ফাইলে সংরক্ষিত হয়েছে।")
-        }.onFailure { err ->
-            viewModel.notifyBackupError(err.message ?: "ব্যাকআপ এক্সপোর্ট ব্যর্থ হয়েছে।")
+        if (uri != null) {
+            viewModel.exportBackupToUri(uri, context.contentResolver)
         }
     }
 
     val importJsonLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        runCatching {
-            context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                ?: error("ফাইল পড়া যায়নি।")
-        }.onSuccess { rawJson ->
-            viewModel.importBackupJson(rawJson)
-        }.onFailure { err ->
-            viewModel.notifyBackupError(err.message ?: "ব্যাকআপ ফাইল পড়া যায়নি।")
+        if (uri != null) {
+            viewModel.importBackupFromUri(uri, context.contentResolver)
         }
     }
 
     val exportNotesLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/plain"),
     ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        runCatching {
-            val txt = viewModel.exportNotesText()
-            context.contentResolver.openOutputStream(uri)?.use { out ->
-                out.write(txt.toByteArray(Charsets.UTF_8))
-            }
-        }.onSuccess {
-            viewModel.notifyBackupSuccess("সকল নোট ও ফ্ল্যাশকার্ড .txt ফাইলে এক্সপোর্ট হয়েছে।")
-        }.onFailure { err ->
-            viewModel.notifyBackupError(err.message ?: "নোট এক্সপোর্ট করা যায়নি।")
+        if (uri != null) {
+            viewModel.exportNotesToUri(uri, context.contentResolver)
         }
     }
 
@@ -188,13 +170,12 @@ fun SettingsScreen(
             }
         }
 
-        if (uiState.backupFeedbackState !is AiTaskState.Idle) {
+        if (uiState.backupFeedbackState is AiTaskState.Success || uiState.backupFeedbackState is AiTaskState.Error) {
             item {
                 val isError = uiState.backupFeedbackState is AiTaskState.Error
                 val msg = when (val fb = uiState.backupFeedbackState) {
                     is AiTaskState.Success -> fb.data
                     is AiTaskState.Error -> fb.message
-                    else -> ""
                 }
                 Surface(
                     shape = RoundedCornerShape(14.dp),
@@ -423,42 +404,173 @@ fun SettingsScreen(
                         }
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    val activeMergeMode = uiState.preferences.textMergeMode
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 8.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.FormatAlignJustify,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.FormatAlignJustify,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                                Column {
+                                    Text(
+                                        text = "প্রফেশনাল টেক্সট মার্জ",
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = if (activeMergeMode.isEnabled) {
+                                            "সক্রিয়: ${activeMergeMode.labelBn} (${activeMergeMode.shortTagBn})"
+                                        } else {
+                                            "অফ রয়েছে — নিচের ৩টি পড়ার মোড থেকে বেছে নিন"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = textMerge.bodyTextAlign,
+                                    )
+                                }
+                            }
+                            Switch(
+                                checked = activeMergeMode.isEnabled,
+                                onCheckedChange = { viewModel.setProfessionalTextMergeEnabled(it) },
+                                modifier = Modifier.testTag("settings_text_merge_switch"),
                             )
-                            Column {
-                                Text(
-                                    text = "প্রফেশনাল টেক্সট মার্জ",
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Text(
-                                    text = "অন করলে সব লেখা এক ফন্ট, সমান জাস্টিফাইড মার্জিন ও কমপ্যাক্ট কার্ডে সাজাবে",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = textMerge.bodyTextAlign,
-                                )
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextMergeMode.activeModes.forEach { mode ->
+                                val selected = activeMergeMode == mode
+                                val modeIcon = when (mode) {
+                                    TextMergeMode.COMPACT -> Icons.Filled.Compress
+                                    TextMergeMode.READER_FOCUS -> Icons.Filled.AutoStories
+                                    TextMergeMode.ACADEMIC -> Icons.Filled.School
+                                    TextMergeMode.OFF -> Icons.Filled.FormatAlignJustify
+                                }
+                                Surface(
+                                    onClick = { viewModel.setTextMergeMode(mode) },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                                    },
+                                    contentColor = if (selected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (selected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.outlineVariant
+                                        },
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("text_merge_mode_${mode.name}"),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(
+                                                    if (selected) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.surface
+                                                    },
+                                                ),
+                                        ) {
+                                            Icon(
+                                                imageVector = modeIcon,
+                                                contentDescription = null,
+                                                tint = if (selected) {
+                                                    MaterialTheme.colorScheme.onPrimary
+                                                } else {
+                                                    MaterialTheme.colorScheme.primary
+                                                },
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                        Column(
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Text(
+                                                    text = mode.labelBn,
+                                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                                    color = if (selected) {
+                                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurface
+                                                    },
+                                                )
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = if (selected) {
+                                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                                    } else {
+                                                        MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+                                                    },
+                                                ) {
+                                                    Text(
+                                                        text = mode.shortTagBn,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = if (selected) {
+                                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                                        } else {
+                                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                                        },
+                                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = mode.subtitleBn,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (selected) {
+                                                    MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f)
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                            )
+                                        }
+                                        if (selected) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Check,
+                                                contentDescription = "সক্রিয় মোড",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
-                        Switch(
-                            checked = uiState.preferences.professionalTextMergeEnabled,
-                            onCheckedChange = { viewModel.setProfessionalTextMergeEnabled(it) },
-                            modifier = Modifier.testTag("settings_text_merge_switch"),
-                        )
                     }
                 }
             }
@@ -526,7 +638,7 @@ fun SettingsScreen(
                             Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Column {
                                 Text("অনলাইন Gemini AI মোড", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-                                Text("Google সাইন-ইন সহ AI খসড়া ও কৌশল", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("লগইন ছাড়াই AI খসড়া, কুইজ ও কৌশল", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         Switch(
@@ -558,7 +670,7 @@ fun SettingsScreen(
                         onDismiss = { viewModel.clearAuthError() },
                     )
                     if (!uiState.aiModeStatus.isSignedIn) {
-                        Button(
+                        OutlinedButton(
                             enabled = !uiState.authActionBusy,
                             onClick = { viewModel.signInWithGoogle(context) },
                             modifier = Modifier
@@ -567,7 +679,7 @@ fun SettingsScreen(
                         ) {
                             Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (uiState.authActionBusy) "সাইন-ইন হচ্ছে..." else "Google দিয়ে সাইন-ইন করুন")
+                            Text(if (uiState.authActionBusy) "সাইন-ইন হচ্ছে..." else "ব্যাকআপ/অ্যাকাউন্টের জন্য Google সাইন-ইন (ঐচ্ছিক)")
                         }
                     }
                     TextButton(
@@ -597,11 +709,62 @@ fun SettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(textMerge.cardPadding)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Filled.Backup, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Text(
-                            text = "ব্যাকআপ, এক্সপোর্ট ও রিসেট",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
+                        Column {
+                            Text(
+                                text = "ফোনে লোকাল ব্যাকআপ, এক্সপোর্ট ও রিসেট",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "Google লগইন ছাড়াই বিষয়, নোট, কুইজ, দৈনিক লক্ষ্য ও সেটিংস JSON ফাইলে সংরক্ষণ ও রিস্টোর করুন",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    if (uiState.backupFeedbackState !is AiTaskState.Idle) {
+                        val fb = uiState.backupFeedbackState
+                        val isError = fb is AiTaskState.Error
+                        val isLoading = fb is AiTaskState.Loading
+                        val msg = when (fb) {
+                            is AiTaskState.Loading -> "ব্যাকআপ প্রক্রিয়া চলছে..."
+                            is AiTaskState.Success -> fb.data
+                            is AiTaskState.Error -> fb.message
+                            AiTaskState.Idle -> ""
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = when {
+                                isError -> MaterialTheme.colorScheme.errorContainer
+                                isLoading -> MaterialTheme.colorScheme.secondaryContainer
+                                else -> MaterialTheme.colorScheme.primaryContainer
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("backup_inline_feedback_banner"),
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            ) {
+                                Text(
+                                    text = msg,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = when {
+                                        isError -> MaterialTheme.colorScheme.error
+                                        isLoading -> MaterialTheme.colorScheme.onSecondaryContainer
+                                        else -> MaterialTheme.colorScheme.onPrimaryContainer
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (!isLoading) {
+                                    TextButton(onClick = { viewModel.clearBackupFeedback() }) {
+                                        Text("ঠিক আছে")
+                                    }
+                                }
+                            }
+                        }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(

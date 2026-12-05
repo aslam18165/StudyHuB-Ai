@@ -203,8 +203,6 @@ fun ChapterPracticeScreen(
                             onClick = {
                                 if (uiState.aiModeStatus.isAiActive) {
                                     viewModel.requestFlashcardDrafts(details, false)
-                                } else if (!uiState.aiModeStatus.preferOfflineMode && !uiState.aiModeStatus.isSignedIn) {
-                                    viewModel.signInWithGoogle(context)
                                 } else {
                                     onOpenAiSettings()
                                 }

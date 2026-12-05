@@ -28,6 +28,24 @@ interface StudyDao {
     @Query("SELECT * FROM study_activity_days ORDER BY dateKey DESC")
     fun observeActivityDays(): Flow<List<StudyActivityDayEntity>>
 
+    @Query("SELECT * FROM subjects ORDER BY displayOrder ASC, id ASC")
+    suspend fun getAllSubjectsOnce(): List<SubjectEntity>
+
+    @Query("SELECT * FROM chapters ORDER BY orderIndex ASC, chapterNumber ASC, id ASC")
+    suspend fun getAllChaptersOnce(): List<ChapterEntity>
+
+    @Query("SELECT * FROM syllabus_topics ORDER BY orderIndex ASC, id ASC")
+    suspend fun getAllTopicsOnce(): List<SyllabusTopicEntity>
+
+    @Query("SELECT * FROM flashcards ORDER BY updatedAt DESC, id DESC")
+    suspend fun getAllFlashcardsOnce(): List<FlashcardEntity>
+
+    @Query("SELECT * FROM practice_questions ORDER BY createdAt DESC, id DESC")
+    suspend fun getAllPracticeQuestionsOnce(): List<PracticeQuestionEntity>
+
+    @Query("SELECT * FROM study_activity_days ORDER BY dateKey DESC")
+    suspend fun getAllActivityDaysOnce(): List<StudyActivityDayEntity>
+
     @Query("SELECT COUNT(*) FROM subjects")
     suspend fun getSubjectCount(): Int
 

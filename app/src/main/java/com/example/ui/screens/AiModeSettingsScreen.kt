@@ -1,7 +1,9 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,22 +24,34 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.BuildCircle
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.NetworkCheck
+import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,11 +59,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.data.local.GuidanceEngine
+import com.example.domain.AiEngineMode
+import com.example.domain.AiModelSelection
 import com.example.domain.AiTaskState
 import com.example.ui.StudyHubUiState
 import com.example.ui.StudyHubViewModel
@@ -73,6 +92,14 @@ fun AiModeSettingsScreen(
     val textMerge = LocalStudyTextMerge.current
     var showInfoDialog by remember { mutableStateOf(false) }
     var showTroubleshootingDialog by remember { mutableStateOf(false) }
+    var apiKeyDraft by remember { mutableStateOf(uiState.preferences.customGeminiApiKey) }
+    var showApiKey by remember { mutableStateOf(false) }
+
+    LaunchedEffect(uiState.preferences.customGeminiApiKey) {
+        if (apiKeyDraft.isBlank() && uiState.preferences.customGeminiApiKey.isNotBlank()) {
+            apiKeyDraft = uiState.preferences.customGeminiApiKey
+        }
+    }
 
     LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 36.dp),
@@ -101,116 +128,33 @@ fun AiModeSettingsScreen(
             }
         }
 
-        item {
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = studyCardColors(),
-                border = studyCardBorder(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .studyCardGlow(18.dp),
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(textMerge.cardPadding)) {
-                    Text(
-                        text = "Google অ্যাকাউন্ট ও AI অ্যাক্সেস",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-
-                    val user = uiState.authUser
-                    if (user != null) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            val initial = user.displayName?.firstOrNull()?.uppercaseChar()?.toString() ?: "G"
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
-                            ) {
-                                Text(
-                                    text = initial,
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = user.displayName ?: "Google ব্যবহারকারী",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                )
-                                if (!user.email.isNullOrBlank()) {
-                                    Text(
-                                        text = user.email,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            OutlinedButton(
-                                enabled = !uiState.authActionBusy && uiState.cachedAiCount > 0,
-                                onClick = { viewModel.clearMyAiCache() },
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Icon(Icons.Filled.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("ক্যাশ (${GuidanceEngine.toBanglaDigits(uiState.cachedAiCount)})")
-                            }
-                            OutlinedButton(
-                                enabled = !uiState.authActionBusy,
-                                onClick = { viewModel.signOutAccount() },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("ai_signout_button"),
-                            ) {
-                                Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("সাইন-আউট")
-                            }
-                        }
-                    } else {
-                        Text(
-                            text = "অফলাইন ট্র্যাকিং সাইন-ইন ছাড়াই চলে। Firebase AI Logic দিয়ে নোট খসড়া, ফ্ল্যাশকার্ড ও প্রশ্ন তৈরি করতে Google দিয়ে সাইন-ইন করুন।",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = textMerge.bodyTextAlign,
-                        )
-                        AuthErrorBanner(
-                            errorMessage = uiState.authError,
-                            onDismiss = { viewModel.clearAuthError() },
-                        )
-                        Button(
-                            enabled = !uiState.authActionBusy,
-                            onClick = { viewModel.signInWithGoogle(context) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("ai_signin_button"),
-                        ) {
-                            if (uiState.authActionBusy) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                            } else {
-                                Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, modifier = Modifier.size(16.dp))
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            Text(if (uiState.authActionBusy) "সাইন-ইন হচ্ছে..." else "Google দিয়ে সাইন-ইন করুন")
-                        }
-                    }
-                    TextButton(
-                        onClick = { showTroubleshootingDialog = true },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
-                            .testTag("ai_settings_troubleshooting_button"),
+        if (uiState.backupFeedbackState !is AiTaskState.Idle) {
+            item {
+                val isError = uiState.backupFeedbackState is AiTaskState.Error
+                val msg = when (val fb = uiState.backupFeedbackState) {
+                    is AiTaskState.Success -> fb.data
+                    is AiTaskState.Error -> fb.message
+                    else -> ""
+                }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                     ) {
-                        Icon(Icons.Filled.BuildCircle, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("লগইন সমস্যা সমাধান (Troubleshooting)")
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { viewModel.clearBackupFeedback() }) {
+                            Text("ঠিক আছে")
+                        }
                     }
                 }
             }
@@ -227,7 +171,7 @@ fun AiModeSettingsScreen(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(textMerge.cardPadding)) {
                     Text(
-                        text = "মোড ও মডেল কনফিগারেশন",
+                        text = "AI ইঞ্জিন ও অফলাইন মোড",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
@@ -243,29 +187,117 @@ fun AiModeSettingsScreen(
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
                             Text(
-                                text = "Gemini 4 Hydrogen (প্রাথমিক) এবং সংযোগ ধীর হলে স্বয়ংক্রিয়ভাবে Gemini 3.5 Flash Lite ফলব্যাক সক্রিয় থাকে।",
+                                text = "সক্রিয় মডেল: ${uiState.preferences.aiModelSelection.labelBn}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                            Text(
+                                text = "Google লগইন ছাড়াই AI সচল থাকে। অটো মোডে কাজের ধরন অনুযায়ী হালকা বা গভীর মডেল স্বয়ংক্রিয়ভাবে ব্যবহৃত হয়।",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                                textAlign = textMerge.bodyTextAlign,
                             )
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Column {
-                                Text("অনলাইন AI মোড", style = MaterialTheme.typography.bodyMedium)
-                                Text("নোট খসড়া, অধ্যায় ও প্রশ্ন জেনারেশন চালু", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val preferOffline = uiState.preferences.preferOfflineMode
+                    val engineMode = uiState.preferences.aiEngineMode
+
+                    AiEngineOptionCard(
+                        icon = Icons.Filled.AutoAwesome,
+                        title = AiEngineMode.FIREBASE_AI_LOGIC.labelBn,
+                        subtitle = AiEngineMode.FIREBASE_AI_LOGIC.subtitleBn,
+                        selected = !preferOffline && engineMode == AiEngineMode.FIREBASE_AI_LOGIC,
+                        onClick = { viewModel.setAiEngineMode(AiEngineMode.FIREBASE_AI_LOGIC) },
+                        testTag = "ai_engine_firebase_option",
+                    )
+
+                    AiEngineOptionCard(
+                        icon = Icons.Filled.Key,
+                        title = AiEngineMode.CUSTOM_API_KEY.labelBn,
+                        subtitle = if (uiState.aiModeStatus.hasCustomApiKey) {
+                            "নিজস্ব Key সংরক্ষিত আছে (সর্বশেষ ৪ অক্ষর: ••••${uiState.preferences.customGeminiApiKey.takeLast(4)})"
+                        } else {
+                            AiEngineMode.CUSTOM_API_KEY.subtitleBn
+                        },
+                        selected = !preferOffline && engineMode == AiEngineMode.CUSTOM_API_KEY,
+                        onClick = { viewModel.setAiEngineMode(AiEngineMode.CUSTOM_API_KEY) },
+                        testTag = "ai_engine_custom_key_option",
+                    )
+
+                    AnimatedVisibility(visible = !preferOffline && engineMode == AiEngineMode.CUSTOM_API_KEY) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.padding(12.dp),
+                            ) {
+                                Text(
+                                    text = "Google AI Studio (aistudio.google.com) থেকে পাওয়া আপনার ব্যক্তিগত Gemini API Key এখানে দিন। যদি সরাসরি Firebase AI ফোনে 403/App Check সমস্যা করে, এই Key দিয়ে সঙ্গে সঙ্গেই সব AI ফিচার চলবে।",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = textMerge.bodyTextAlign,
+                                )
+                                OutlinedTextField(
+                                    value = apiKeyDraft,
+                                    onValueChange = { apiKeyDraft = it },
+                                    label = { Text("Gemini API Key") },
+                                    placeholder = { Text("AIza...") },
+                                    singleLine = true,
+                                    visualTransformation = if (showApiKey) {
+                                        VisualTransformation.None
+                                    } else {
+                                        PasswordVisualTransformation()
+                                    },
+                                    trailingIcon = {
+                                        IconButton(
+                                            onClick = { showApiKey = !showApiKey },
+                                            modifier = Modifier.minimumInteractiveComponentSize(),
+                                        ) {
+                                            Icon(
+                                                imageVector = if (showApiKey) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                                contentDescription = if (showApiKey) "Key লুকান" else "Key দেখুন",
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("custom_gemini_api_key_input"),
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Button(
+                                        enabled = apiKeyDraft.trim().isNotEmpty(),
+                                        onClick = { viewModel.saveCustomGeminiApiKey(apiKeyDraft) },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("save_custom_api_key_button"),
+                                    ) {
+                                        Text("সংরক্ষণ ও চালু করুন")
+                                    }
+                                    if (uiState.aiModeStatus.hasCustomApiKey) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                apiKeyDraft = ""
+                                                viewModel.clearCustomGeminiApiKey()
+                                            },
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("clear_custom_api_key_button"),
+                                        ) {
+                                            Text("মুছুন")
+                                        }
+                                    }
+                                }
                             }
                         }
-                        Switch(
-                            checked = !uiState.preferences.preferOfflineMode,
-                            onCheckedChange = { checked -> viewModel.setOnlineMode(checked, context) },
-                        )
                     }
 
                     Row(
@@ -281,8 +313,92 @@ fun AiModeSettingsScreen(
                             }
                         }
                         Switch(
-                            checked = uiState.preferences.preferOfflineMode,
+                            checked = preferOffline,
                             onCheckedChange = { checked -> viewModel.setOfflineMode(checked) },
+                            modifier = Modifier.testTag("ai_settings_offline_switch"),
+                        )
+                    }
+
+                    OutlinedButton(
+                        enabled = uiState.cachedAiCount > 0,
+                        onClick = { viewModel.clearMyAiCache() },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("clear_ai_cache_button"),
+                    ) {
+                        Icon(Icons.Filled.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("লোকাল AI ক্যাশ পরিষ্কার করুন (${GuidanceEngine.toBanglaDigits(uiState.cachedAiCount)}টি)")
+                    }
+                }
+            }
+        }
+
+        item {
+            val activeModel = uiState.preferences.aiModelSelection
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = studyCardColors(),
+                border = studyCardBorder(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .studyCardGlow(18.dp)
+                    .testTag("ai_model_selector_card"),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(textMerge.cardPadding)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Filled.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Column {
+                            Text(
+                                text = "AI মডেল নির্বাচন (Model Selector)",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "Firebase AI ও নিজস্ব API Key উভয় ক্ষেত্রেই প্রযোজ্য",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(visible = activeModel == AiModelSelection.AUTO) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "অটো রাউটিং: দৈনিক পরামর্শ ও প্ল্যানার চ্যাটে 3.5 Flash Lite, সারাংশ ও ফ্ল্যাশকার্ডে 4 Hydrogen এবং সৃজনশীল/MCQ কুইজ ও বিশ্লেষণে 4 Argon স্বয়ংক্রিয়ভাবে ব্যবহৃত হবে।",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                textAlign = textMerge.bodyTextAlign,
+                                modifier = Modifier.padding(10.dp),
+                            )
+                        }
+                    }
+
+                    AiModelSelection.entries.forEach { modelOption ->
+                        val isSelected = activeModel == modelOption
+                        val optionIcon = when (modelOption) {
+                            AiModelSelection.AUTO -> Icons.Filled.AutoAwesome
+                            AiModelSelection.GEMINI_4_HYDROGEN -> Icons.Filled.Tune
+                            AiModelSelection.GEMINI_3_8_FLASH -> Icons.Filled.Bolt
+                            AiModelSelection.GEMINI_3_5_FLASH_LITE -> Icons.Filled.Speed
+                            AiModelSelection.GEMINI_4_ARGON -> Icons.Filled.Psychology
+                        }
+                        AiModelOptionCard(
+                            icon = optionIcon,
+                            title = modelOption.labelBn,
+                            badge = modelOption.badgeBn,
+                            subtitle = modelOption.subtitleBn,
+                            selected = isSelected,
+                            onClick = { viewModel.setAiModelSelection(modelOption) },
+                            testTag = "ai_model_option_${modelOption.name}",
                         )
                     }
                 }
@@ -307,7 +423,7 @@ fun AiModeSettingsScreen(
                     when (val ping = uiState.aiPingState) {
                         is AiTaskState.Idle -> {
                             Text(
-                                text = "Firebase AI Logic ও Gemini সার্ভিস সচল আছে কিনা তাৎক্ষণিক যাচাই করুন।",
+                                text = "বর্তমানে নির্বাচিত AI ইঞ্জিন ও Gemini সার্ভিস সচল আছে কিনা তাৎক্ষণিক যাচাই করুন।",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -351,14 +467,119 @@ fun AiModeSettingsScreen(
                 }
             }
         }
+
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = studyCardColors(),
+                border = studyCardBorder(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .studyCardGlow(18.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(textMerge.cardPadding)) {
+                    Text(
+                        text = "Google অ্যাকাউন্ট (ঐচ্ছিক — ব্যাকআপ ও সিঙ্ক)",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+
+                    val user = uiState.authUser
+                    if (user != null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            val initial = user.displayName?.firstOrNull()?.uppercaseChar()?.toString() ?: "G"
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                            ) {
+                                Text(
+                                    text = initial,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = user.displayName ?: "Google ব্যবহারকারী",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                )
+                                if (!user.email.isNullOrBlank()) {
+                                    Text(
+                                        text = user.email,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                        OutlinedButton(
+                            enabled = !uiState.authActionBusy,
+                            onClick = { viewModel.signOutAccount() },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("ai_signout_button"),
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Google অ্যাকাউন্ট থেকে সাইন-আউট")
+                        }
+                    } else {
+                        Text(
+                            text = "AI ফিচার ও লোকাল ফাইল ব্যাকআপের জন্য সাইন-ইন বাধ্যতামূলক নয়। চাইলে ভবিষ্যৎ অ্যাকাউন্ট সিঙ্কের জন্য Google দিয়ে সাইন-ইন করে রাখতে পারেন।",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = textMerge.bodyTextAlign,
+                        )
+                        AuthErrorBanner(
+                            errorMessage = uiState.authError,
+                            onDismiss = { viewModel.clearAuthError() },
+                        )
+                        OutlinedButton(
+                            enabled = !uiState.authActionBusy,
+                            onClick = { viewModel.signInWithGoogle(context) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("ai_signin_button"),
+                        ) {
+                            if (uiState.authActionBusy) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, modifier = Modifier.size(16.dp))
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (uiState.authActionBusy) "সাইন-ইন হচ্ছে..." else "Google দিয়ে সাইন-ইন (ঐচ্ছিক)")
+                        }
+                    }
+                    TextButton(
+                        onClick = { showTroubleshootingDialog = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("ai_settings_troubleshooting_button"),
+                    ) {
+                        Icon(Icons.Filled.BuildCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("লগইন সমস্যা সমাধান (Troubleshooting)")
+                    }
+                }
+            }
+        }
     }
 
     StudyInfoDialog(
         open = showInfoDialog,
-        title = "নিরাপদ AI ও ক্যাশ নীতি",
+        title = "লগইনহীন AI ও ক্যাশ নীতি",
         items = listOf(
-            "Firebase App Check ও Google Auth" to "অ্যাপটি সরাসরি নিরাপদ Firebase AI Logic ব্যবহার করে, কোনো ঝুঁকিপূর্ণ API Key ফোনে রাখে না।",
-            "স্মার্ট ক্যাশ" to "আগে তৈরি করা AI পরামর্শ ও খসড়া ৭ দিন পর্যন্ত ডিভাইসে ক্যাশ থাকে যাতে অপ্রয়োজনীয় নেটওয়ার্ক খরচ না হয়।",
+            "Firebase AI Logic (লগইন ছাড়াই)" to "Google অ্যাকাউন্ট সাইন-ইন না করেই App Check-এর মাধ্যমে নিরাপদভাবে AI চলে।",
+            "নিজস্ব Gemini API Key" to "কোনো ফোনে App Check (403) বা সার্ভার সমস্যা হলে Google AI Studio-এর ব্যক্তিগত Key ব্যবহার করে সরাসরি AI চালাতে পারবেন। Key কেবল আপনার ডিভাইসেই সংরক্ষিত থাকে।",
+            "স্মার্ট ক্যাশ ও লোকাল ব্যাকআপ" to "আগে তৈরি AI উত্তর ৭ দিন ডিভাইসে ক্যাশ থাকে এবং সেটিংস থেকে যেকোনো সময় JSON ফাইল ব্যাকআপ/রিস্টোর করা যায়।",
         ),
         onDismiss = { showInfoDialog = false },
     )
@@ -368,4 +589,144 @@ fun AiModeSettingsScreen(
         onDismiss = { showTroubleshootingDialog = false },
         lastErrorMessage = uiState.authError,
     )
+}
+
+@Composable
+private fun AiEngineOptionCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    testTag: String,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+        },
+        border = BorderStroke(
+            width = if (selected) 1.5.dp else 1.dp,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(12.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(
+                imageVector = if (selected) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                contentDescription = if (selected) "নির্বাচিত" else "নির্বাচন করুন",
+                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AiModelOptionCard(
+    icon: ImageVector,
+    title: String,
+    badge: String,
+    subtitle: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    testTag: String,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.68f)
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+        },
+        border = BorderStroke(
+            width = if (selected) 1.5.dp else 1.dp,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .testTag(testTag),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(12.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                        } else {
+                            MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+                        },
+                    ) {
+                        Text(
+                            text = badge,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(
+                imageVector = if (selected) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                contentDescription = if (selected) "নির্বাচিত" else "নির্বাচন করুন",
+                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }

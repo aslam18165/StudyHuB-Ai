@@ -461,30 +461,14 @@ fun ChapterDetailsScreen(
                                 text = if (uiState.aiModeStatus.preferOfflineMode) {
                                     "অফলাইন মোড চালু আছে। AI নোট খসড়া পেতে AI মোড সেটিংস থেকে অনলাইন মোড চালু করুন।"
                                 } else {
-                                    "AI নোট খসড়া তৈরি করতে Google অ্যাকাউন্ট দিয়ে সাইন-ইন করুন।"
+                                    "নিজস্ব Gemini API Key মোড নির্বাচিত আছে। সেটিংস থেকে API Key যুক্ত করুন অথবা Firebase AI চালু করুন।"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = textMerge.bodyTextAlign,
                             )
-                            if (!uiState.aiModeStatus.preferOfflineMode && !uiState.aiModeStatus.isSignedIn) {
-                                AuthErrorBanner(
-                                    errorMessage = uiState.authError,
-                                    onDismiss = { viewModel.clearAuthError() },
-                                )
-                                Button(
-                                    enabled = !uiState.authActionBusy,
-                                    onClick = { viewModel.signInWithGoogle(context) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(if (uiState.authActionBusy) "সাইন-ইন হচ্ছে..." else "Google দিয়ে সাইন-ইন করুন")
-                                }
-                            } else {
-                                OutlinedButton(onClick = onOpenAiSettings, modifier = Modifier.fillMaxWidth()) {
-                                    Text("AI মোড সেটিংস")
-                                }
+                            OutlinedButton(onClick = onOpenAiSettings, modifier = Modifier.fillMaxWidth()) {
+                                Text("AI ও অফলাইন মোড সেটিংস")
                             }
                         } else {
                             when (aiNoteState) {

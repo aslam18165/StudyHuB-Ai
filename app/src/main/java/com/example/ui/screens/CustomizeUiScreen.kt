@@ -30,7 +30,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BlurOn
 import androidx.compose.material.icons.filled.Flare
-import androidx.compose.material.icons.filled.FormatAlignJustify
 import androidx.compose.material.icons.filled.Gradient
 import androidx.compose.material.icons.filled.Opacity
 import androidx.compose.material.icons.filled.Palette
@@ -376,14 +375,6 @@ fun CustomizeUiScreen(
                         onCheckedChange = { viewModel.setTouchSpotlightEnabled(it) },
                         testTag = "toggle_touch_spotlight",
                     )
-                    EffectToggleRow(
-                        icon = Icons.Filled.FormatAlignJustify,
-                        title = "৫. প্রফেশনাল টেক্সট মার্জ",
-                        subtitle = "একক ফন্ট, সমান জাস্টিফাইড মার্জিন ও কমপ্যাক্ট কার্ড",
-                        checked = uiState.preferences.professionalTextMergeEnabled,
-                        onCheckedChange = { viewModel.setProfessionalTextMergeEnabled(it) },
-                        testTag = "customize_toggle_text_merge",
-                    )
                 }
             }
         }
@@ -566,7 +557,7 @@ private fun LiveUiPreviewStage(effects: UiEffectSettings) {
                         val transparencyPercent = (effects.cardTransparency * 100f).roundToInt()
                         Text(
                             text = when {
-                                textMerge.enabled -> "টেক্সট মার্জ সক্রিয়: সমান ফন্ট ও জাস্টিফাইড মার্জিনে স্পষ্ট বাংলা পাঠযোগ্যতা"
+                                textMerge.enabled -> "টেক্সট মার্জ (${textMerge.mode.labelBn}): সমান ফন্ট ও জাস্টিফাইড মার্জিনে স্পষ্ট বাংলা পাঠযোগ্যতা"
                                 transparencyPercent > 0 -> "সব কার্ডে ${GuidanceEngine.toBanglaDigits(transparencyPercent)}% ব্যাকগ্রাউন্ড ট্রান্সপারেন্সি প্রিভিউ"
                                 else -> "১০০% সলিড কার্ড ব্যাকগ্রাউন্ড ও এজ গ্লো প্রিভিউ"
                             },

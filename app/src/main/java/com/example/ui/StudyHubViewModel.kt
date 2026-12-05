@@ -1,13 +1,17 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.ContentResolver
 import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.ai.AiRuntimeConfig
 import com.example.data.ai.StudyHubAiRepository
 import com.example.data.auth.GoogleAuthManager
 import com.example.data.local.AiResponseCacheStore
 import com.example.data.local.BackupExportManager
+import com.example.data.local.BackupPreferencesSnapshot
 import com.example.data.local.ChapterEntity
 import com.example.data.local.FlashcardEntity
 import com.example.data.local.GuidanceEngine
@@ -19,6 +23,8 @@ import com.example.data.local.StudyPreferencesStore
 import com.example.data.local.SubjectEntity
 import com.example.data.local.SyllabusTopicEntity
 import com.example.domain.AiDailyTargetPlan
+import com.example.domain.AiEngineMode
+import com.example.domain.AiModelSelection
 import com.example.domain.AiModeStatus
 import com.example.domain.AiTaskState
 import com.example.domain.AuthUserSummary
@@ -40,6 +46,7 @@ import com.example.domain.StudyStreakSummary
 import com.example.domain.StudySummaryStats
 import com.example.domain.SubjectWithStats
 import com.example.domain.SyllabusDraftItem
+import com.example.domain.TextMergeMode
 import com.example.domain.ThemeColorPreset
 import com.example.domain.ThemeMode
 import com.example.domain.UiLightingPalette
@@ -69,8 +76,10 @@ data class StudyHubUiState(
     val aiModeStatus: AiModeStatus = AiModeStatus(
         preferOfflineMode = false,
         isSignedIn = false,
-        isAiActive = false,
-        activeProviderLabel = "Google সাইন-ইন প্রয়োজন",
+        isAiActive = true,
+        activeProviderLabel = "Firebase AI (লগইন ছাড়াই)",
+        engineMode = AiEngineMode.FIREBASE_AI_LOGIC,
+        hasCustomApiKey = false,
     ),
     val subjects: List<SubjectEntity> = emptyList(),
     val chapters: List<ChapterEntity> = emptyList(),
@@ -330,11 +339,15 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         )
 
         val isSignedIn = authSnap.user != null
-        val isAiActive = !authSnap.prefs.preferOfflineMode && isSignedIn
+        val engineMode = authSnap.prefs.aiEngineMode
+        val hasCustomKey = authSnap.prefs.customGeminiApiKey.isNotBlank()
+        val isAiActive = !authSnap.prefs.preferOfflineMode &&
+            (engineMode == AiEngineMode.FIREBASE_AI_LOGIC || hasCustomKey)
         val providerLabel = when {
             authSnap.prefs.preferOfflineMode -> "অফলাইন মোড"
-            !isSignedIn -> "Google সাইন-ইন প্রয়োজন"
-            else -> "Google Gemini AI সক্রিয়"
+            engineMode == AiEngineMode.CUSTOM_API_KEY && !hasCustomKey -> "নিজস্ব API Key প্রয়োজন"
+            engineMode == AiEngineMode.CUSTOM_API_KEY -> "নিজস্ব Gemini API Key সক্রিয়"
+            else -> "Firebase AI (লগইন ছাড়াই)"
         }
 
         val todayKey = GuidanceEngine.todayDateKey()
@@ -407,6 +420,9 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
                 isSignedIn = isSignedIn,
                 isAiActive = isAiActive,
                 activeProviderLabel = providerLabel,
+                engineMode = engineMode,
+                modelSelection = authSnap.prefs.aiModelSelection,
+                hasCustomApiKey = hasCustomKey,
             ),
             subjects = subjects,
             chapters = chapters,
@@ -449,14 +465,11 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
             authManager.observeAuthUser().collect { user ->
                 authUserFlow.value = user
                 authLoading.value = false
-                cachedAiCount.value = if (user != null) {
-                    aiRepository.countCacheForUser(user.uid)
-                } else {
-                    0
-                }
-                if (user != null && dailyTargetPlannerState.value.activePlan == null) {
+                val scope = activeCacheScope(user)
+                cachedAiCount.value = aiRepository.countCacheForUser(scope)
+                if (dailyTargetPlannerState.value.activePlan == null) {
                     val savedPlan = aiRepository.loadActiveDailyPlan(
-                        uidScope = user.uid,
+                        uidScope = scope,
                         todayDateKey = GuidanceEngine.todayDateKey(),
                     )
                     if (savedPlan != null) {
@@ -525,6 +538,10 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
 
     fun setThemeColorPreset(preset: ThemeColorPreset) {
         viewModelScope.launch { prefsStore.setThemeColorPreset(preset) }
+    }
+
+    fun setTextMergeMode(mode: TextMergeMode) {
+        viewModelScope.launch { prefsStore.setTextMergeMode(mode) }
     }
 
     fun setProfessionalTextMergeEnabled(enabled: Boolean) {
@@ -602,9 +619,40 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         }
         viewModelScope.launch {
             prefsStore.setPreferOfflineMode(false)
-            if (uiState.value.authUser == null && activityContext != null) {
-                signInWithGoogle(activityContext)
+        }
+    }
+
+    fun setAiEngineMode(mode: AiEngineMode) {
+        viewModelScope.launch {
+            prefsStore.setAiEngineMode(mode)
+            aiPingState.value = AiTaskState.Idle
+        }
+    }
+
+    fun setAiModelSelection(selection: AiModelSelection) {
+        viewModelScope.launch {
+            prefsStore.setAiModelSelection(selection)
+            aiPingState.value = AiTaskState.Idle
+        }
+    }
+
+    fun saveCustomGeminiApiKey(apiKey: String) {
+        viewModelScope.launch {
+            prefsStore.saveCustomGeminiApiKey(apiKey)
+            aiPingState.value = AiTaskState.Idle
+            backupFeedbackState.value = if (apiKey.trim().isNotBlank()) {
+                AiTaskState.Success("নিজস্ব Gemini API Key সংরক্ষণ ও সক্রিয় করা হয়েছে।")
+            } else {
+                AiTaskState.Success("কাস্টম API Key মুছে Firebase AI মোড চালু করা হয়েছে।")
             }
+        }
+    }
+
+    fun clearCustomGeminiApiKey() {
+        viewModelScope.launch {
+            prefsStore.clearCustomGeminiApiKey()
+            aiPingState.value = AiTaskState.Idle
+            backupFeedbackState.value = AiTaskState.Success("কাস্টম API Key মুছে ফেলা হয়েছে।")
         }
     }
 
@@ -655,8 +703,7 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun clearMyAiCache() {
-        val uid = uiState.value.authUser?.uid ?: return
-        aiRepository.clearCacheForUser(uid)
+        aiRepository.clearCacheForUser(activeCacheScope())
         cachedAiCount.value = 0
         backupFeedbackState.value = AiTaskState.Success("AI ক্যাশ পরিষ্কার করা হয়েছে।")
     }
@@ -666,8 +713,7 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             isRefreshingApp.value = true
             aiPingState.value = AiTaskState.Idle
-            val uid = uiState.value.authUser?.uid
-            cachedAiCount.value = if (uid != null) aiRepository.countCacheForUser(uid) else 0
+            cachedAiCount.value = aiRepository.countCacheForUser(activeCacheScope())
             delay(250)
             isRefreshingApp.value = false
             if (showFeedback) {
@@ -979,6 +1025,22 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
     }
 
     // Backup & Export
+    private fun currentBackupPreferencesSnapshot(
+        prefs: StudyPreferencesData = uiState.value.preferences,
+    ): BackupPreferencesSnapshot = BackupPreferencesSnapshot(
+        dailyIntensity = prefs.dailyIntensity,
+        targetDays = prefs.targetDays,
+        dailyStudyMinutes = prefs.dailyStudyMinutes,
+        themeMode = prefs.themeMode,
+        materialThemeStyle = prefs.materialThemeStyle,
+        themeColorPreset = prefs.themeColorPreset,
+        textMergeMode = prefs.textMergeMode,
+        aiModelSelection = prefs.aiModelSelection,
+        aiEngineMode = prefs.aiEngineMode,
+        preferOfflineMode = prefs.preferOfflineMode,
+        uiEffects = prefs.uiEffects,
+    )
+
     fun exportBackupJson(): String {
         val state = uiState.value
         return BackupExportManager.serializeToJson(
@@ -988,7 +1050,50 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
             flashcards = state.flashcards,
             practiceQuestions = state.practiceQuestions,
             activityDays = state.activityDays,
+            preferences = currentBackupPreferencesSnapshot(state.preferences),
         )
+    }
+
+    fun exportBackupToUri(uri: Uri, contentResolver: ContentResolver) {
+        backupFeedbackState.value = AiTaskState.Loading
+        viewModelScope.launch {
+            try {
+                val (json, subjectCount, chapterCount) = withContext(Dispatchers.IO) {
+                    val subjects = dao.getAllSubjectsOnce()
+                    val chapters = dao.getAllChaptersOnce()
+                    val topics = dao.getAllTopicsOnce()
+                    val flashcards = dao.getAllFlashcardsOnce()
+                    val practiceQuestions = dao.getAllPracticeQuestionsOnce()
+                    val activityDays = dao.getAllActivityDaysOnce()
+                    val serialized = BackupExportManager.serializeToJson(
+                        subjects = subjects,
+                        chapters = chapters,
+                        topics = topics,
+                        flashcards = flashcards,
+                        practiceQuestions = practiceQuestions,
+                        activityDays = activityDays,
+                        preferences = currentBackupPreferencesSnapshot(),
+                    )
+                    val out = contentResolver.openOutputStream(uri)
+                        ?: error("নির্বাচিত ফাইলে লেখার অনুমতি পাওয়া যায়নি।")
+                    out.use { stream ->
+                        stream.write(serialized.toByteArray(Charsets.UTF_8))
+                        stream.flush()
+                    }
+                    Triple(serialized, subjects.size, chapters.size)
+                }
+                if (json.isBlank()) {
+                    error("ব্যাকআপ তথ্য তৈরি করা যায়নি।")
+                }
+                backupFeedbackState.value = AiTaskState.Success(
+                    "সফল! ${GuidanceEngine.toBanglaDigits(subjectCount)}টি বিষয়, ${GuidanceEngine.toBanglaDigits(chapterCount)}টি অধ্যায়, নোট ও সেটিংস JSON ফাইলে সংরক্ষিত হয়েছে।"
+                )
+            } catch (e: Exception) {
+                backupFeedbackState.value = AiTaskState.Error(
+                    e.message ?: "ব্যাকআপ এক্সপোর্ট ব্যর্থ হয়েছে।"
+                )
+            }
+        }
     }
 
     fun exportNotesText(): String {
@@ -1000,23 +1105,82 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         )
     }
 
-    fun importBackupJson(rawJson: String) {
+    fun exportNotesToUri(uri: Uri, contentResolver: ContentResolver) {
+        backupFeedbackState.value = AiTaskState.Loading
         viewModelScope.launch {
             try {
-                val payload = withContext(Dispatchers.Default) {
-                    BackupExportManager.parseBackupJson(rawJson)
-                }
                 withContext(Dispatchers.IO) {
-                    dao.restoreFromBackup(payload)
+                    val subjects = dao.getAllSubjectsOnce()
+                    val chapters = dao.getAllChaptersOnce()
+                    val flashcards = dao.getAllFlashcardsOnce()
+                    val txt = BackupExportManager.buildFormattedNotesText(
+                        subjects = subjects,
+                        chapters = chapters,
+                        flashcards = flashcards,
+                    )
+                    val out = contentResolver.openOutputStream(uri)
+                        ?: error("নির্বাচিত .txt ফাইলে লেখার অনুমতি পাওয়া যায়নি।")
+                    out.use { stream ->
+                        stream.write(txt.toByteArray(Charsets.UTF_8))
+                        stream.flush()
+                    }
                 }
                 backupFeedbackState.value = AiTaskState.Success(
-                    "সফলভাবে ${GuidanceEngine.toBanglaDigits(payload.subjects.size)}টি বিষয়ের অফলাইন ব্যাকআপ পুনরুদ্ধার হয়েছে।"
+                    "সকল নোট ও ফ্ল্যাশকার্ড .txt ফাইলে এক্সপোর্ট হয়েছে।"
                 )
             } catch (e: Exception) {
                 backupFeedbackState.value = AiTaskState.Error(
-                    e.message ?: "ব্যাকআপ পুনরুদ্ধার ব্যর্থ হয়েছে।"
+                    e.message ?: "নোট এক্সপোর্ট করা যায়নি।"
                 )
             }
+        }
+    }
+
+    fun importBackupFromUri(uri: Uri, contentResolver: ContentResolver) {
+        backupFeedbackState.value = AiTaskState.Loading
+        viewModelScope.launch {
+            try {
+                val rawJson = withContext(Dispatchers.IO) {
+                    val input = contentResolver.openInputStream(uri)
+                        ?: error("ব্যাকআপ ফাইলটি খোলা যায়নি।")
+                    input.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                }
+                importBackupJsonInternal(rawJson)
+            } catch (e: Exception) {
+                backupFeedbackState.value = AiTaskState.Error(
+                    e.message ?: "ব্যাকআপ ফাইল পড়া যায়নি।"
+                )
+            }
+        }
+    }
+
+    fun importBackupJson(rawJson: String) {
+        backupFeedbackState.value = AiTaskState.Loading
+        viewModelScope.launch {
+            importBackupJsonInternal(rawJson)
+        }
+    }
+
+    private suspend fun importBackupJsonInternal(rawJson: String) {
+        try {
+            val payload = withContext(Dispatchers.Default) {
+                BackupExportManager.parseBackupJson(rawJson)
+            }
+            withContext(Dispatchers.IO) {
+                dao.restoreFromBackup(payload)
+            }
+            payload.preferences?.let { restoredPrefs ->
+                prefsStore.restorePreferencesFromBackup(restoredPrefs)
+            }
+            val chapterTotal = payload.subjects.sumOf { it.chapters.size }
+            val prefsSuffix = if (payload.preferences != null) " এবং লক্ষ্য ও সেটিংসসহ" else ""
+            backupFeedbackState.value = AiTaskState.Success(
+                "সফলভাবে ${GuidanceEngine.toBanglaDigits(payload.subjects.size)}টি বিষয় ও ${GuidanceEngine.toBanglaDigits(chapterTotal)}টি অধ্যায়$prefsSuffix পুনরুদ্ধার হয়েছে।"
+            )
+        } catch (e: Exception) {
+            backupFeedbackState.value = AiTaskState.Error(
+                e.message ?: "ব্যাকআপ পুনরুদ্ধার ব্যর্থ হয়েছে।"
+            )
         }
     }
 
@@ -1041,34 +1205,45 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         backupFeedbackState.value = AiTaskState.Idle
     }
 
-    // AI Operations (Firebase AI Logic + Gemini 4 Hydrogen -> Gemini 3.5 Flash Lite Fallback)
+    // AI Operations (Login-Free Firebase AI Logic OR Custom API Key + Smart Auto/Manual Model Selection)
+    private fun activeCacheScope(user: AuthUserSummary? = uiState.value.authUser): String =
+        user?.uid ?: "local_guest"
+
+    private fun currentAiRuntimeConfig(prefs: StudyPreferencesData = uiState.value.preferences): AiRuntimeConfig =
+        AiRuntimeConfig(
+            engineMode = prefs.aiEngineMode,
+            modelSelection = prefs.aiModelSelection,
+            customApiKey = prefs.customGeminiApiKey,
+        )
+
     private fun aiInactiveErrorMessage(offlineFallbackNote: String): String {
         val state = uiState.value
         return when {
             state.preferences.preferOfflineMode -> offlineFallbackNote
-            state.authUser == null -> "AI ব্যবহার করতে অনুগ্রহ করে আপনার Google অ্যাকাউন্ট দিয়ে সাইন-ইন করুন।"
+            state.preferences.aiEngineMode == AiEngineMode.CUSTOM_API_KEY && state.preferences.customGeminiApiKey.isBlank() ->
+                "নিজস্ব Gemini API Key মোড চালু আছে, কিন্তু কোনো Key যোগ করা নেই। AI ও অফলাইন মোড সেটিংসে Key দিন।"
             else -> "AI এই মুহূর্তে সক্রিয় নয়।"
         }
     }
 
     private fun refreshCacheCounter() {
-        val uid = uiState.value.authUser?.uid
-        cachedAiCount.value = if (uid != null) aiRepository.countCacheForUser(uid) else 0
+        cachedAiCount.value = aiRepository.countCacheForUser(activeCacheScope())
     }
 
     fun testServerAiConnection() {
         val state = uiState.value
-        if (!state.aiModeStatus.isAiActive || state.authUser == null) {
+        if (!state.aiModeStatus.isAiActive) {
             aiPingState.value = AiTaskState.Error(
                 aiInactiveErrorMessage("অফলাইন মোড চালু আছে। পরীক্ষা করতে অনলাইন মোড চালু করুন।")
             )
             return
         }
+        val config = currentAiRuntimeConfig(state.preferences)
         pingJob?.cancel()
         aiPingState.value = AiTaskState.Loading
         pingJob = viewModelScope.launch {
             try {
-                val msg = aiRepository.pingServerAi()
+                val msg = aiRepository.pingServerAi(config)
                 aiPingState.value = AiTaskState.Success(msg)
             } catch (e: Exception) {
                 aiPingState.value = AiTaskState.Error(e.message ?: "সংযোগ পরীক্ষা ব্যর্থ হয়েছে।")
@@ -1083,13 +1258,14 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
 
     fun requestDailyAiInsight(forceRefresh: Boolean = false) {
         val state = uiState.value
-        val uid = state.authUser?.uid
-        if (!state.aiModeStatus.isAiActive || uid == null) {
+        if (!state.aiModeStatus.isAiActive) {
             dailyAiInsightState.value = AiTaskState.Error(
                 aiInactiveErrorMessage("অফলাইন মোড চালু আছে। স্থানীয় অফলাইন গাইড অনুসরণ করুন।")
             )
             return
         }
+        val scope = activeCacheScope(state.authUser)
+        val config = currentAiRuntimeConfig(state.preferences)
         val guidance = state.dailyStudyGuidance
         val summaryInput = buildList {
             add(guidance.headlineBn)
@@ -1104,7 +1280,12 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         dailyAiInsightState.value = AiTaskState.Loading
         dailyInsightJob = viewModelScope.launch {
             try {
-                val text = aiRepository.generateDailyAiInsight(uid, datedSummary, forceRefresh)
+                val text = aiRepository.generateDailyAiInsight(
+                    uidScope = scope,
+                    localProgressSummary = datedSummary,
+                    forceRefresh = forceRefresh,
+                    runtimeConfig = config,
+                )
                 refreshCacheCounter()
                 dailyAiInsightState.value = AiTaskState.Success(text)
             } catch (e: Exception) {
@@ -1122,8 +1303,7 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         val targetId = details.chapter.id
         activeChapterDraftTargetId = targetId
         val state = uiState.value
-        val uid = state.authUser?.uid
-        if (!state.aiModeStatus.isAiActive || uid == null) {
+        if (!state.aiModeStatus.isAiActive) {
             chapterAiDraftState.value = ScopedAiState(
                 targetId,
                 AiTaskState.Error(
@@ -1132,18 +1312,21 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
             )
             return
         }
+        val scope = activeCacheScope(state.authUser)
+        val config = currentAiRuntimeConfig(state.preferences)
 
         chapterDraftJob?.cancel()
         chapterAiDraftState.value = ScopedAiState(targetId, AiTaskState.Loading)
         chapterDraftJob = viewModelScope.launch {
             try {
                 val text = aiRepository.generateChapterStudyDraft(
-                    uidScope = uid,
+                    uidScope = scope,
                     subjectName = details.subject.nameBn,
                     paperLabel = details.subject.paperLabel,
                     chapterTitle = details.chapter.titleBn,
                     existingTopics = details.topics.map { it.titleBn },
                     forceRefresh = forceRefresh,
+                    runtimeConfig = config,
                 )
                 refreshCacheCounter()
                 if (activeChapterDraftTargetId == targetId) {
@@ -1170,8 +1353,7 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         val targetId = subject.id
         activeSyllabusDraftTargetId = targetId
         val state = uiState.value
-        val uid = state.authUser?.uid
-        if (!state.aiModeStatus.isAiActive || uid == null) {
+        if (!state.aiModeStatus.isAiActive) {
             syllabusAiDraftState.value = ScopedAiState(
                 targetId,
                 AiTaskState.Error(
@@ -1180,17 +1362,20 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
             )
             return
         }
+        val scope = activeCacheScope(state.authUser)
+        val config = currentAiRuntimeConfig(state.preferences)
 
         syllabusDraftJob?.cancel()
         syllabusAiDraftState.value = ScopedAiState(targetId, AiTaskState.Loading)
         syllabusDraftJob = viewModelScope.launch {
             try {
                 val items = aiRepository.generateSyllabusDraft(
-                    uidScope = uid,
+                    uidScope = scope,
                     subjectName = subject.nameBn,
                     paperLabel = subject.paperLabel,
                     chapterHint = chapterHint,
                     forceRefresh = forceRefresh,
+                    runtimeConfig = config,
                 )
                 refreshCacheCounter()
                 if (activeSyllabusDraftTargetId == targetId) {
@@ -1267,8 +1452,7 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         val targetId = subject.id
         activeChapterSuggestionTargetId = targetId
         val state = uiState.value
-        val uid = state.authUser?.uid
-        if (!state.aiModeStatus.isAiActive || uid == null) {
+        if (!state.aiModeStatus.isAiActive) {
             chapterSuggestionState.value = ScopedAiState(
                 targetId,
                 AiTaskState.Error(
@@ -1277,6 +1461,8 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
             )
             return
         }
+        val scope = activeCacheScope(state.authUser)
+        val config = currentAiRuntimeConfig(state.preferences)
 
         val existingTitles = existingChapters.map { "${it.chapterNumber}. ${it.titleBn}" }
         chapterSuggestionJob?.cancel()
@@ -1284,12 +1470,13 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         chapterSuggestionJob = viewModelScope.launch {
             try {
                 val items = aiRepository.generateChapterSuggestions(
-                    uidScope = uid,
+                    uidScope = scope,
                     subjectName = subject.nameBn,
                     paperLabel = subject.paperLabel,
                     existingChapterTitles = existingTitles,
                     hint = hint,
                     forceRefresh = forceRefresh,
+                    runtimeConfig = config,
                 )
                 refreshCacheCounter()
                 if (activeChapterSuggestionTargetId == targetId) {
@@ -1355,8 +1542,7 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         val targetId = details.chapter.id
         activeFlashcardDraftTargetId = targetId
         val state = uiState.value
-        val uid = state.authUser?.uid
-        if (!state.aiModeStatus.isAiActive || uid == null) {
+        if (!state.aiModeStatus.isAiActive) {
             flashcardDraftState.value = ScopedAiState(
                 targetId,
                 AiTaskState.Error(
@@ -1365,18 +1551,21 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
             )
             return
         }
+        val scope = activeCacheScope(state.authUser)
+        val config = currentAiRuntimeConfig(state.preferences)
 
         flashcardDraftJob?.cancel()
         flashcardDraftState.value = ScopedAiState(targetId, AiTaskState.Loading)
         flashcardDraftJob = viewModelScope.launch {
             try {
                 val items = aiRepository.generateFlashcardDrafts(
-                    uidScope = uid,
+                    uidScope = scope,
                     subjectName = details.subject.nameBn,
                     paperLabel = details.subject.paperLabel,
                     chapterTitle = details.chapter.titleBn,
                     existingTopics = details.topics.map { it.titleBn },
                     forceRefresh = forceRefresh,
+                    runtimeConfig = config,
                 )
                 refreshCacheCounter()
                 if (activeFlashcardDraftTargetId == targetId) {
@@ -1446,8 +1635,7 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         val targetId = details.chapter.id
         activePracticeDraftTargetId = targetId
         val state = uiState.value
-        val uid = state.authUser?.uid
-        if (!state.aiModeStatus.isAiActive || uid == null) {
+        if (!state.aiModeStatus.isAiActive) {
             practiceDraftState.value = ScopedAiState(
                 targetId,
                 AiTaskState.Error(
@@ -1456,19 +1644,22 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
             )
             return
         }
+        val scope = activeCacheScope(state.authUser)
+        val config = currentAiRuntimeConfig(state.preferences)
 
         practiceDraftJob?.cancel()
         practiceDraftState.value = ScopedAiState(targetId, AiTaskState.Loading)
         practiceDraftJob = viewModelScope.launch {
             try {
                 val items = aiRepository.generatePracticeQuestionDrafts(
-                    uidScope = uid,
+                    uidScope = scope,
                     subjectName = details.subject.nameBn,
                     paperLabel = details.subject.paperLabel,
                     chapterTitle = details.chapter.titleBn,
                     questionType = questionType,
                     existingTopics = details.topics.map { it.titleBn },
                     forceRefresh = forceRefresh,
+                    runtimeConfig = config,
                 )
                 refreshCacheCounter()
                 if (activePracticeDraftTargetId == targetId) {
@@ -1543,8 +1734,7 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         forceRefresh: Boolean = false,
     ) {
         val state = uiState.value
-        val uid = state.authUser?.uid
-        if (!state.aiModeStatus.isAiActive || uid == null) {
+        if (!state.aiModeStatus.isAiActive) {
             quizAiSessionState.value = quizAiSessionState.value.copy(
                 liveQuiz = AiTaskState.Error(
                     aiInactiveErrorMessage("অফলাইন মোড চালু আছে। AI কুইজ তৈরি করতে অফলাইন মোড বন্ধ করুন।")
@@ -1552,6 +1742,8 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
             )
             return
         }
+        val scope = activeCacheScope(state.authUser)
+        val config = currentAiRuntimeConfig(state.preferences)
 
         val scopeTitle = when {
             subject != null && chapter != null ->
@@ -1581,12 +1773,13 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         liveQuizJob = viewModelScope.launch {
             try {
                 val items = aiRepository.generateLiveQuizMcqs(
-                    uidScope = uid,
+                    uidScope = scope,
                     scopeTitle = scopeTitle,
                     topicsContext = topicsContext,
                     questionCount = questionCount,
                     hint = hint,
                     forceRefresh = forceRefresh,
+                    runtimeConfig = config,
                 )
                 refreshCacheCounter()
                 quizAiSessionState.value = quizAiSessionState.value.copy(
@@ -1654,8 +1847,7 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         forceRefresh: Boolean = false,
     ) {
         val state = uiState.value
-        val uid = state.authUser?.uid
-        if (!state.aiModeStatus.isAiActive || uid == null) {
+        if (!state.aiModeStatus.isAiActive) {
             quizAiSessionState.value = quizAiSessionState.value.copy(
                 analysis = AiTaskState.Error(
                     aiInactiveErrorMessage("অফলাইন মোড চালু আছে। দুর্বলতা বিশ্লেষণ পেতে অনলাইন মোড চালু করুন।")
@@ -1663,6 +1855,8 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
             )
             return
         }
+        val scope = activeCacheScope(state.authUser)
+        val config = currentAiRuntimeConfig(state.preferences)
 
         val missedSummary = missedItems.take(10).mapIndexed { index, (prompt, rightAns) ->
             "${index + 1}. প্রশ্ন: $prompt (সঠিক উত্তর: $rightAns)"
@@ -1673,12 +1867,13 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         quizAnalysisJob = viewModelScope.launch {
             try {
                 val feedback = aiRepository.generateQuizWeaknessAnalysis(
-                    uidScope = uid,
+                    uidScope = scope,
                     scopeLabel = scopeLabel,
                     totalCount = totalCount,
                     correctCount = correctCount,
                     missedSummary = missedSummary,
                     forceRefresh = forceRefresh,
+                    runtimeConfig = config,
                 )
                 refreshCacheCounter()
                 quizAiSessionState.value = quizAiSessionState.value.copy(
@@ -1719,8 +1914,7 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         val trimmed = messageText.trim()
         if (trimmed.isEmpty()) return
         val state = uiState.value
-        val uid = state.authUser?.uid
-        if (!state.aiModeStatus.isAiActive || uid == null) {
+        if (!state.aiModeStatus.isAiActive) {
             dailyTargetPlannerState.value = dailyTargetPlannerState.value.copy(
                 errorMessage = aiInactiveErrorMessage(
                     "অফলাইন মোড চালু আছে। AI-এর সাথে কথা বলে ডেইলি টার্গেট সাজাতে অনলাইন মোড চালু করুন।"
@@ -1751,8 +1945,7 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         forceRefresh: Boolean = false,
     ) {
         val state = uiState.value
-        val uid = state.authUser?.uid
-        if (!state.aiModeStatus.isAiActive || uid == null) {
+        if (!state.aiModeStatus.isAiActive) {
             dailyTargetPlannerState.value = dailyTargetPlannerState.value.copy(
                 errorMessage = aiInactiveErrorMessage(
                     "অফলাইন মোড চালু আছে। AI দিয়ে স্বয়ংক্রিয় ডেইলি টার্গেট পেতে অনলাইন মোড চালু করুন।"
@@ -1760,6 +1953,8 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
             )
             return
         }
+        val scope = activeCacheScope(state.authUser)
+        val config = currentAiRuntimeConfig(state.preferences)
 
         val targetMinutes = (minutesOverride ?: state.preferences.dailyStudyMinutes ?: 120).coerceIn(30, 480)
         val subjectMap = state.subjects.associateBy { it.id }
@@ -1809,15 +2004,16 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         dailyPlannerJob = viewModelScope.launch {
             try {
                 val result = aiRepository.generateDailyTargetPlan(
-                    uidScope = uid,
+                    uidScope = scope,
                     dateKey = todayKey,
                     dailyMinutes = targetMinutes,
                     availableChapters = incompleteInputs,
                     chatHistory = historySnapshot,
                     userInstruction = userInstruction,
                     forceRefresh = forceRefresh,
+                    runtimeConfig = config,
                 )
-                aiRepository.saveActiveDailyPlan(uid, result.plan)
+                aiRepository.saveActiveDailyPlan(scope, result.plan)
                 refreshCacheCounter()
 
                 val aiReplyMsg = DailyPlannerChatMessage(
@@ -1844,7 +2040,7 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
 
     fun clearCustomAiDailyPlan() {
         dailyPlannerJob?.cancel()
-        uiState.value.authUser?.uid?.let { aiRepository.clearActiveDailyPlan(it) }
+        aiRepository.clearActiveDailyPlan(activeCacheScope())
         dailyTargetPlannerState.value = DailyTargetPlannerUiState()
     }
 

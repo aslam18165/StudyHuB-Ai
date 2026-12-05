@@ -16,19 +16,45 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.domain.MaterialThemeStyle
+import com.example.domain.TextMergeMode
 import com.example.domain.ThemeColorPreset
 import com.example.domain.ThemeMode
 import com.example.domain.UiEffectSettings
 
 @Immutable
 data class StudyTextMergeConfig(
-    val enabled: Boolean = false,
+    val mode: TextMergeMode = TextMergeMode.OFF,
 ) {
+    val enabled: Boolean get() = mode.isEnabled
     val bodyTextAlign: TextAlign get() = if (enabled) TextAlign.Justify else TextAlign.Start
-    val cardSpacing: Dp get() = if (enabled) 8.dp else 14.dp
-    val sectionSpacing: Dp get() = if (enabled) 6.dp else 10.dp
-    val cardPadding: Dp get() = if (enabled) 12.dp else 16.dp
-    val contentHorizontalMargin: Dp get() = if (enabled) 4.dp else 0.dp
+    val cardSpacing: Dp
+        get() = when (mode) {
+            TextMergeMode.OFF -> 14.dp
+            TextMergeMode.COMPACT -> 8.dp
+            TextMergeMode.READER_FOCUS -> 16.dp
+            TextMergeMode.ACADEMIC -> 12.dp
+        }
+    val sectionSpacing: Dp
+        get() = when (mode) {
+            TextMergeMode.OFF -> 10.dp
+            TextMergeMode.COMPACT -> 6.dp
+            TextMergeMode.READER_FOCUS -> 12.dp
+            TextMergeMode.ACADEMIC -> 8.dp
+        }
+    val cardPadding: Dp
+        get() = when (mode) {
+            TextMergeMode.OFF -> 16.dp
+            TextMergeMode.COMPACT -> 12.dp
+            TextMergeMode.READER_FOCUS -> 18.dp
+            TextMergeMode.ACADEMIC -> 14.dp
+        }
+    val contentHorizontalMargin: Dp
+        get() = when (mode) {
+            TextMergeMode.OFF -> 0.dp
+            TextMergeMode.COMPACT -> 4.dp
+            TextMergeMode.READER_FOCUS -> 6.dp
+            TextMergeMode.ACADEMIC -> 2.dp
+        }
 }
 
 val LocalStudyUiEffects = staticCompositionLocalOf { UiEffectSettings() }
@@ -47,7 +73,7 @@ fun StudyHubTheme(
     materialThemeStyle: MaterialThemeStyle = MaterialThemeStyle.MATERIAL_YOU,
     colorPreset: ThemeColorPreset,
     uiEffects: UiEffectSettings = UiEffectSettings(),
-    professionalTextMergeEnabled: Boolean = false,
+    textMergeMode: TextMergeMode = TextMergeMode.OFF,
     content: @Composable () -> Unit,
 ) {
     val isDark = when (themeMode) {
@@ -68,6 +94,9 @@ fun StudyHubTheme(
         MaterialThemeStyle.MATERIAL_3_CLASSIC -> {
             if (isDark) Material3ClassicDarkScheme else Material3ClassicLightScheme
         }
+        MaterialThemeStyle.PAPER_SEPIA -> {
+            if (isDark) PaperSepiaDarkScheme else PaperSepiaLightScheme
+        }
         MaterialThemeStyle.CUSTOM_ACCENT -> {
             val effectivePreset = if (colorPreset == ThemeColorPreset.DYNAMIC) {
                 ThemeColorPreset.INDIGO
@@ -79,8 +108,13 @@ fun StudyHubTheme(
     }
 
     val semanticColors = if (isDark) DarkSemanticColors else LightSemanticColors
-    val textMergeConfig = StudyTextMergeConfig(enabled = professionalTextMergeEnabled)
-    val activeTypography = if (professionalTextMergeEnabled) StudyHubMergedTypography else StudyHubTypography
+    val textMergeConfig = StudyTextMergeConfig(mode = textMergeMode)
+    val activeTypography = when (textMergeMode) {
+        TextMergeMode.OFF -> StudyHubTypography
+        TextMergeMode.COMPACT -> StudyHubMergedTypography
+        TextMergeMode.READER_FOCUS -> StudyHubReaderFocusTypography
+        TextMergeMode.ACADEMIC -> StudyHubAcademicTypography
+    }
 
     CompositionLocalProvider(
         LocalStudySemanticColors provides semanticColors,

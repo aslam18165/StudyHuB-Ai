@@ -396,27 +396,11 @@ fun DailyTargetPlannerCard(
                                 }
                             }
                             if (!uiState.aiModeStatus.isAiActive) {
-                                if (!uiState.aiModeStatus.preferOfflineMode && !uiState.aiModeStatus.isSignedIn) {
-                                    AuthErrorBanner(
-                                        errorMessage = uiState.authError,
-                                        onDismiss = onDismissAuthError,
-                                    )
-                                    Button(
-                                        enabled = !uiState.authActionBusy,
-                                        onClick = onSignIn,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(if (uiState.authActionBusy) "সাইন-ইন হচ্ছে..." else "Google দিয়ে সাইন-ইন করুন")
-                                    }
-                                } else {
-                                    OutlinedButton(
-                                        onClick = onOpenAiSettings,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Text("AI ও অফলাইন মোড সেটিংস")
-                                    }
+                                OutlinedButton(
+                                    onClick = onOpenAiSettings,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text("AI ও অফলাইন মোড সেটিংস")
                                 }
                             }
                         }

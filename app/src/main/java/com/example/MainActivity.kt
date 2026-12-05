@@ -66,7 +66,7 @@ class MainActivity : ComponentActivity() {
                 materialThemeStyle = uiState.preferences.materialThemeStyle,
                 colorPreset = uiState.preferences.themeColorPreset,
                 uiEffects = uiState.preferences.uiEffects,
-                professionalTextMergeEnabled = uiState.preferences.professionalTextMergeEnabled,
+                textMergeMode = uiState.preferences.textMergeMode,
             ) {
                 StudyHubAppShell(viewModel = studyViewModel)
             }

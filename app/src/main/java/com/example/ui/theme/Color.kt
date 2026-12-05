@@ -210,6 +210,89 @@ val AmberDarkScheme = IndigoDarkScheme.copy(
     onTertiaryContainer = Color(0xFFD8E8F8),
 )
 
+val RoseLightScheme = IndigoLightScheme.copy(
+    primary = Color(0xFFB8336A),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFFFD9E5),
+    onPrimaryContainer = Color(0xFF3E001E),
+    secondary = Color(0xFF6B5360),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFF3DDE7),
+    onSecondaryContainer = Color(0xFF24121C),
+    tertiary = Color(0xFF8C5327),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFFFDCC4),
+    onTertiaryContainer = Color(0xFF321300),
+)
+
+val RoseDarkScheme = IndigoDarkScheme.copy(
+    primary = Color(0xFFF6A7C6),
+    onPrimary = Color(0xFF610C35),
+    primaryContainer = Color(0xFF82224E),
+    onPrimaryContainer = Color(0xFFFFD9E5),
+    secondary = Color(0xFFD7BDC8),
+    onSecondary = Color(0xFF3B2732),
+    secondaryContainer = Color(0xFF523D48),
+    onSecondaryContainer = Color(0xFFF3DDE7),
+    tertiary = Color(0xFFE9B993),
+    onTertiary = Color(0xFF4B2608),
+    tertiaryContainer = Color(0xFF683B18),
+    onTertiaryContainer = Color(0xFFFFDCC4),
+)
+
+val PaperSepiaLightScheme = lightColorScheme(
+    primary = Color(0xFF8C5327),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFF2DFC7),
+    onPrimaryContainer = Color(0xFF321804),
+    secondary = Color(0xFF6E5B4B),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFEBE0D1),
+    onSecondaryContainer = Color(0xFF281D13),
+    tertiary = Color(0xFF3D6B58),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFD2EBE0),
+    onTertiaryContainer = Color(0xFF0A271B),
+    background = Color(0xFFFAF4E8),
+    onBackground = Color(0xFF2B2118),
+    surface = Color(0xFFFFFDF7),
+    onSurface = Color(0xFF2B2118),
+    surfaceVariant = Color(0xFFEFE5D3),
+    onSurfaceVariant = Color(0xFF665848),
+    outline = Color(0xFFD3C5AF),
+    outlineVariant = Color(0xFFE4D8C4),
+    error = Color(0xFFBA1A1A),
+    onError = Color.White,
+    errorContainer = Color(0xFFFFDAD6),
+    onErrorContainer = Color(0xFF410002),
+)
+
+val PaperSepiaDarkScheme = darkColorScheme(
+    primary = Color(0xFFE3B587),
+    onPrimary = Color(0xFF472508),
+    primaryContainer = Color(0xFF643915),
+    onPrimaryContainer = Color(0xFFF7E2CB),
+    secondary = Color(0xFFD2C1AE),
+    onSecondary = Color(0xFF372C20),
+    secondaryContainer = Color(0xFF4E4032),
+    onSecondaryContainer = Color(0xFFEFE0CE),
+    tertiary = Color(0xFF8FC4B0),
+    onTertiary = Color(0xFF0E3727),
+    tertiaryContainer = Color(0xFF224F3D),
+    onTertiaryContainer = Color(0xFFD2EBE0),
+    background = Color(0xFF17130F),
+    onBackground = Color(0xFFEFE5D6),
+    surface = Color(0xFF211B16),
+    onSurface = Color(0xFFEFE5D6),
+    surfaceVariant = Color(0xFF2E261F),
+    onSurfaceVariant = Color(0xFFC2B39F),
+    outline = Color(0xFF4A3F34),
+    outlineVariant = Color(0xFF3A3128),
+    error = Color(0xFFFFB4AB),
+    errorContainer = Color(0xFF93000A),
+    onErrorContainer = Color(0xFFFFDAD6),
+)
+
 val Material3ClassicLightScheme = lightColorScheme(
     primary = Color(0xFF6750A4),
     onPrimary = Color.White,
@@ -270,6 +353,7 @@ fun swatchColorForPreset(preset: ThemeColorPreset): Color = when (preset) {
     ThemeColorPreset.PURPLE -> Color(0xFF6750A4)
     ThemeColorPreset.TEAL -> Color(0xFF00677D)
     ThemeColorPreset.AMBER -> Color(0xFF9C4D00)
+    ThemeColorPreset.ROSE -> Color(0xFFB8336A)
 }
 
 fun presetColorScheme(preset: ThemeColorPreset, darkTheme: Boolean): ColorScheme = when (preset) {
@@ -278,4 +362,5 @@ fun presetColorScheme(preset: ThemeColorPreset, darkTheme: Boolean): ColorScheme
     ThemeColorPreset.PURPLE -> if (darkTheme) PurpleDarkScheme else PurpleLightScheme
     ThemeColorPreset.TEAL -> if (darkTheme) TealDarkScheme else TealLightScheme
     ThemeColorPreset.AMBER -> if (darkTheme) AmberDarkScheme else AmberLightScheme
+    ThemeColorPreset.ROSE -> if (darkTheme) RoseDarkScheme else RoseLightScheme
 }

@@ -3,7 +3,10 @@ package com.example.data.ai
 import android.util.Log
 import com.example.data.local.AiResponseCacheStore
 import com.example.domain.AiDailyTargetPlan
+import com.example.domain.AiEngineMode
+import com.example.domain.AiModelSelection
 import com.example.domain.AiPlannedChapterItem
+import com.example.domain.AiTaskTier
 import com.example.domain.ChapterDraftItem
 import com.example.domain.DailyPlannerChatMessage
 import com.example.domain.FlashcardDraftItem
@@ -22,20 +25,61 @@ import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
+import java.net.URL
+import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
+
+data class AiRuntimeConfig(
+    val engineMode: AiEngineMode = AiEngineMode.FIREBASE_AI_LOGIC,
+    val modelSelection: AiModelSelection = AiModelSelection.AUTO,
+    val customApiKey: String = "",
+)
+
+data class AiModelSpec(
+    val modelId: String,
+    val thinkingLevel: ThinkingLevel,
+    val thinkingLevelRestName: String,
+)
+
+internal fun resolveModelRoute(
+    selection: AiModelSelection,
+    taskTier: AiTaskTier,
+): Pair<AiModelSpec, AiModelSpec> {
+    val hydrogen = AiModelSpec("gemini-4-hydrogen", ThinkingLevel.LOW, "LOW")
+    val flash38 = AiModelSpec("gemini-3.8-flash", ThinkingLevel.LOW, "LOW")
+    val flashLite = AiModelSpec("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, "MINIMAL")
+    val argon = AiModelSpec("gemini-4-argon", ThinkingLevel.LOW, "LOW")
+
+    return when (selection) {
+        AiModelSelection.AUTO -> when (taskTier) {
+            AiTaskTier.LIGHTWEIGHT -> flashLite to hydrogen
+            AiTaskTier.BALANCED -> hydrogen to flashLite
+            AiTaskTier.DEEP_REASONING -> argon to hydrogen
+        }
+        AiModelSelection.GEMINI_4_HYDROGEN -> hydrogen to flashLite
+        AiModelSelection.GEMINI_3_8_FLASH -> flash38 to hydrogen
+        AiModelSelection.GEMINI_3_5_FLASH_LITE -> flashLite to hydrogen
+        AiModelSelection.GEMINI_4_ARGON -> argon to hydrogen
+    }
+}
 
 private const val TAG = "StudyHubAiRepo"
-private const val PRIMARY_MODEL_ID = "gemini-4-hydrogen"
-private const val FALLBACK_MODEL_ID = "gemini-3.5-flash-lite"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
+private const val GEMINI_REST_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 
-private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
+private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:404|429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
 private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "unavailable",
@@ -47,68 +91,104 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "rate limit",
     "too many requests",
     "deadline exceeded",
+    "not found",
 )
 
 class StudyHubAiRepository(
     private val cacheStore: AiResponseCacheStore,
 ) {
-    private val primaryTextModel: GenerativeModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = PRIMARY_MODEL_ID,
-            generationConfig = generationConfig {
-                thinkingConfig = thinkingConfig {
-                    thinkingLevel = ThinkingLevel.LOW
-                }
-            },
-        )
+    private val textModelCache = ConcurrentHashMap<String, GenerativeModel>()
+
+    private fun getOrCreateTextModel(
+        spec: AiModelSpec,
+        systemInstructionText: String?,
+    ): GenerativeModel {
+        val cacheKey = "${spec.modelId}|${spec.thinkingLevelRestName}|${systemInstructionText.orEmpty()}"
+        return textModelCache.getOrPut(cacheKey) {
+            Firebase.ai.generativeModel(
+                modelName = spec.modelId,
+                generationConfig = generationConfig {
+                    thinkingConfig = thinkingConfig {
+                        thinkingLevel = spec.thinkingLevel
+                    }
+                },
+                systemInstruction = systemInstructionText?.let { inst ->
+                    content { text(inst) }
+                },
+            )
+        }
     }
 
-    private val fallbackTextModel: GenerativeModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = FALLBACK_MODEL_ID,
-            generationConfig = generationConfig {
-                thinkingConfig = thinkingConfig {
-                    thinkingLevel = ThinkingLevel.MINIMAL
+    private sealed interface DualSchema {
+        fun toFirebaseSchema(): Schema
+        fun toRestJson(): JSONObject
+
+        data class Str(val description: String? = null) : DualSchema {
+            override fun toFirebaseSchema(): Schema =
+                if (description != null) Schema.string(description = description) else Schema.string()
+
+            override fun toRestJson(): JSONObject = JSONObject().put("type", "STRING").apply {
+                if (!description.isNullOrBlank()) put("description", description)
+            }
+        }
+
+        data class IntNum(val description: String? = null) : DualSchema {
+            override fun toFirebaseSchema(): Schema =
+                if (description != null) Schema.integer(description = description) else Schema.integer()
+
+            override fun toRestJson(): JSONObject = JSONObject().put("type", "INTEGER").apply {
+                if (!description.isNullOrBlank()) put("description", description)
+            }
+        }
+
+        data class Arr(val items: DualSchema, val description: String? = null) : DualSchema {
+            override fun toFirebaseSchema(): Schema =
+                if (description != null) {
+                    Schema.array(items = items.toFirebaseSchema(), description = description)
+                } else {
+                    Schema.array(items = items.toFirebaseSchema())
                 }
-            },
-        )
+
+            override fun toRestJson(): JSONObject = JSONObject()
+                .put("type", "ARRAY")
+                .put("items", items.toRestJson())
+                .apply {
+                    if (!description.isNullOrBlank()) put("description", description)
+                }
+        }
+
+        data class Obj(val properties: Map<String, DualSchema>) : DualSchema {
+            override fun toFirebaseSchema(): Schema =
+                Schema.obj(properties = properties.mapValues { (_, v) -> v.toFirebaseSchema() })
+
+            override fun toRestJson(): JSONObject {
+                val propsJson = JSONObject()
+                val requiredArr = JSONArray()
+                properties.forEach { (key, node) ->
+                    propsJson.put(key, node.toRestJson())
+                    requiredArr.put(key)
+                }
+                return JSONObject()
+                    .put("type", "OBJECT")
+                    .put("properties", propsJson)
+                    .put("required", requiredArr)
+            }
+        }
     }
 
-    private val primaryDailyInsightModel: GenerativeModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = PRIMARY_MODEL_ID,
-            generationConfig = generationConfig {
-                thinkingConfig = thinkingConfig {
-                    thinkingLevel = ThinkingLevel.LOW
-                }
-            },
-            systemInstruction = content {
-                text(
-                    "You are a helpful academic study assistant for HSC Business Studies students in Bangladesh. Respond concisely in natural Bengali."
-                )
-            },
-        )
-    }
-
-    private val fallbackDailyInsightModel: GenerativeModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = FALLBACK_MODEL_ID,
-            generationConfig = generationConfig {
-                thinkingConfig = thinkingConfig {
-                    thinkingLevel = ThinkingLevel.MINIMAL
-                }
-            },
-            systemInstruction = content {
-                text(
-                    "You are a helpful academic study assistant for HSC Business Studies students in Bangladesh. Respond concisely in natural Bengali."
-                )
-            },
-        )
-    }
+    private class GeminiRestException(
+        val statusCode: Int,
+        override val message: String,
+    ) : Exception(message)
 
     private fun isTransientAiFailure(e: Exception): Boolean {
-        if (e is RequestTimeoutException || e is QuotaExceededException) {
+        if (e is RequestTimeoutException || e is QuotaExceededException || e is SocketTimeoutException) {
             return true
+        }
+        if (e is GeminiRestException) {
+            if (e.statusCode in setOf(400, 401, 403)) return false
+            return e.statusCode in setOf(404, 429, 500, 502, 503, 504) ||
+                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in e.message.lowercase() }
         }
         if (e is ServerException) {
             val message = e.message.orEmpty().lowercase()
@@ -122,24 +202,26 @@ class StudyHubAiRepository(
     }
 
     private suspend fun <T> runWithFallback(
+        primarySpec: AiModelSpec,
+        fallbackSpec: AiModelSpec,
         primary: GenerativeModel,
         fallback: GenerativeModel,
         block: suspend (GenerativeModel) -> T,
     ): Pair<T, String> {
         try {
             val res = withTimeout(PRIMARY_TIMEOUT_MS) { block(primary) }
-            return res to PRIMARY_MODEL_ID
+            return res to primarySpec.modelId
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
-            Log.w(TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
+            Log.w(TAG, "Primary model (${primarySpec.modelId}) timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back to ${fallbackSpec.modelId}", e)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             if (!isTransientAiFailure(e)) throw e
-            Log.w(TAG, "Primary model hit transient error; falling back", e)
+            Log.w(TAG, "Primary model (${primarySpec.modelId}) hit transient error; falling back to ${fallbackSpec.modelId}", e)
         }
         val res = withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
-        return res to FALLBACK_MODEL_ID
+        return res to fallbackSpec.modelId
     }
 
     private suspend fun streamText(model: GenerativeModel, prompt: String): String {
@@ -154,46 +236,271 @@ class StudyHubAiRepository(
     }
 
     private fun structuredModelPair(
+        primarySpec: AiModelSpec,
+        fallbackSpec: AiModelSpec,
         schema: Schema,
         maxTokens: Int = 4096,
     ): Pair<GenerativeModel, GenerativeModel> {
         val primary = Firebase.ai.generativeModel(
-            modelName = PRIMARY_MODEL_ID,
+            modelName = primarySpec.modelId,
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
                 responseSchema = schema
                 maxOutputTokens = maxTokens
                 thinkingConfig = thinkingConfig {
-                    thinkingLevel = ThinkingLevel.LOW
+                    thinkingLevel = primarySpec.thinkingLevel
                 }
             },
         )
         val fallback = Firebase.ai.generativeModel(
-            modelName = FALLBACK_MODEL_ID,
+            modelName = fallbackSpec.modelId,
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
                 responseSchema = schema
                 maxOutputTokens = maxTokens
                 thinkingConfig = thinkingConfig {
-                    thinkingLevel = ThinkingLevel.MINIMAL
+                    thinkingLevel = fallbackSpec.thinkingLevel
                 }
             },
         )
         return primary to fallback
     }
 
-    private fun mapUserErrorMessage(e: Exception): String {
-        if (e is TimeoutCancellationException || e is RequestTimeoutException) {
+    private suspend fun executeTextInference(
+        runtimeConfig: AiRuntimeConfig,
+        taskTier: AiTaskTier,
+        prompt: String,
+        systemInstructionText: String? = null,
+    ): Pair<String, String> {
+        val (primarySpec, fallbackSpec) = resolveModelRoute(runtimeConfig.modelSelection, taskTier)
+        if (runtimeConfig.engineMode == AiEngineMode.CUSTOM_API_KEY) {
+            return runRestWithFallback(
+                apiKey = runtimeConfig.customApiKey,
+                primarySpec = primarySpec,
+                fallbackSpec = fallbackSpec,
+                prompt = prompt,
+                systemInstructionText = systemInstructionText,
+                restSchemaJson = null,
+                maxOutputTokens = 4096,
+            )
+        }
+        val primary = getOrCreateTextModel(primarySpec, systemInstructionText)
+        val fallback = getOrCreateTextModel(fallbackSpec, systemInstructionText)
+        return runWithFallback(primarySpec, fallbackSpec, primary, fallback) { model ->
+            streamText(model, prompt)
+        }
+    }
+
+    private suspend fun executeStructuredJsonInference(
+        runtimeConfig: AiRuntimeConfig,
+        taskTier: AiTaskTier,
+        prompt: String,
+        dualSchema: DualSchema,
+        maxTokens: Int = 4096,
+    ): String {
+        val (primarySpec, fallbackSpec) = resolveModelRoute(runtimeConfig.modelSelection, taskTier)
+        val raw = if (runtimeConfig.engineMode == AiEngineMode.CUSTOM_API_KEY) {
+            runRestWithFallback(
+                apiKey = runtimeConfig.customApiKey,
+                primarySpec = primarySpec,
+                fallbackSpec = fallbackSpec,
+                prompt = prompt,
+                systemInstructionText = null,
+                restSchemaJson = dualSchema.toRestJson(),
+                maxOutputTokens = maxTokens,
+            ).first
+        } else {
+            val (primary, fallback) = structuredModelPair(
+                primarySpec = primarySpec,
+                fallbackSpec = fallbackSpec,
+                schema = dualSchema.toFirebaseSchema(),
+                maxTokens = maxTokens,
+            )
+            runWithFallback(primarySpec, fallbackSpec, primary, fallback) { model ->
+                streamText(model, prompt)
+            }.first
+        }
+        return unwrapJsonFence(raw)
+    }
+
+    private fun unwrapJsonFence(raw: String): String {
+        val trimmed = raw.trim()
+        if (!trimmed.startsWith("```")) return trimmed
+        val firstNewline = trimmed.indexOf('\n')
+        val withoutStart = if (firstNewline >= 0) trimmed.substring(firstNewline + 1) else trimmed.removePrefix("```")
+        return withoutStart.removeSuffix("```").trim()
+    }
+
+    private suspend fun runRestWithFallback(
+        apiKey: String,
+        primarySpec: AiModelSpec,
+        fallbackSpec: AiModelSpec,
+        prompt: String,
+        systemInstructionText: String?,
+        restSchemaJson: JSONObject?,
+        maxOutputTokens: Int,
+    ): Pair<String, String> {
+        val cleanedKey = apiKey.trim()
+        if (cleanedKey.isEmpty()) {
+            throw IllegalStateException("নিজস্ব Gemini API Key দেওয়া হয়নি। AI ও অফলাইন মোড সেটিংস থেকে আপনার API Key যোগ করুন।")
+        }
+        try {
+            val res = withTimeout(PRIMARY_TIMEOUT_MS) {
+                callGeminiRest(
+                    apiKey = cleanedKey,
+                    modelId = primarySpec.modelId,
+                    thinkingLevel = primarySpec.thinkingLevelRestName,
+                    prompt = prompt,
+                    systemInstructionText = systemInstructionText,
+                    restSchemaJson = restSchemaJson,
+                    maxOutputTokens = maxOutputTokens,
+                    timeoutMs = PRIMARY_TIMEOUT_MS.toInt(),
+                )
+            }
+            return res to primarySpec.modelId
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Primary REST model (${primarySpec.modelId}) timed out; falling back to ${fallbackSpec.modelId}", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransientAiFailure(e)) throw e
+            Log.w(TAG, "Primary REST model (${primarySpec.modelId}) hit transient error; falling back to ${fallbackSpec.modelId}", e)
+        }
+        val res = withTimeout(FALLBACK_TIMEOUT_MS) {
+            callGeminiRest(
+                apiKey = cleanedKey,
+                modelId = fallbackSpec.modelId,
+                thinkingLevel = fallbackSpec.thinkingLevelRestName,
+                prompt = prompt,
+                systemInstructionText = systemInstructionText,
+                restSchemaJson = restSchemaJson,
+                maxOutputTokens = maxOutputTokens,
+                timeoutMs = FALLBACK_TIMEOUT_MS.toInt(),
+            )
+        }
+        return res to fallbackSpec.modelId
+    }
+
+    private suspend fun callGeminiRest(
+        apiKey: String,
+        modelId: String,
+        thinkingLevel: String,
+        prompt: String,
+        systemInstructionText: String?,
+        restSchemaJson: JSONObject?,
+        maxOutputTokens: Int,
+        timeoutMs: Int,
+    ): String = withContext(Dispatchers.IO) {
+        val encodedModel = URLEncoder.encode(modelId, "UTF-8")
+        val endpoint = URL("$GEMINI_REST_BASE_URL/$encodedModel:generateContent")
+
+        val genConfig = JSONObject()
+            .put("maxOutputTokens", maxOutputTokens)
+            .put("thinkingConfig", JSONObject().put("thinkingLevel", thinkingLevel))
+        if (restSchemaJson != null) {
+            genConfig.put("responseMimeType", "application/json")
+            genConfig.put("responseSchema", restSchemaJson)
+        }
+
+        val payload = JSONObject()
+            .put(
+                "contents",
+                JSONArray().put(
+                    JSONObject()
+                        .put("role", "user")
+                        .put("parts", JSONArray().put(JSONObject().put("text", prompt)))
+                )
+            )
+            .put("generationConfig", genConfig)
+
+        if (!systemInstructionText.isNullOrBlank()) {
+            payload.put(
+                "systemInstruction",
+                JSONObject().put(
+                    "parts",
+                    JSONArray().put(JSONObject().put("text", systemInstructionText))
+                )
+            )
+        }
+
+        val conn = (endpoint.openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = timeoutMs
+            readTimeout = timeoutMs
+            doInput = true
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            setRequestProperty("x-goog-api-key", apiKey)
+        }
+
+        try {
+            conn.outputStream.bufferedWriter(Charsets.UTF_8).use { writer ->
+                writer.write(payload.toString())
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val bodyText = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) {
+                val errMsg = runCatching {
+                    JSONObject(bodyText).optJSONObject("error")?.optString("message").orEmpty()
+                }.getOrDefault("").ifBlank { bodyText.ifBlank { "HTTP $code" } }
+                throw GeminiRestException(code, errMsg)
+            }
+            val json = JSONObject(bodyText)
+            val candidates = json.optJSONArray("candidates")
+            val first = candidates?.optJSONObject(0)
+            val parts = first?.optJSONObject("content")?.optJSONArray("parts")
+            val sb = StringBuilder()
+            if (parts != null) {
+                for (i in 0 until parts.length()) {
+                    val part = parts.optJSONObject(i) ?: continue
+                    if (part.optBoolean("thought", false)) continue
+                    val partText = part.optString("text")
+                    if (partText.isNotEmpty()) sb.append(partText)
+                }
+            }
+            sb.toString().trim()
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun mapUserErrorMessage(
+        e: Exception,
+        runtimeConfig: AiRuntimeConfig = AiRuntimeConfig(),
+    ): String {
+        if (e is TimeoutCancellationException || e is RequestTimeoutException || e is SocketTimeoutException) {
             return "AI অনুরোধের সময়সীমা শেষ হয়েছে। ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।"
         }
         if (e is QuotaExceededException) {
             return "অনুরোধের সীমা অতিক্রম করেছে (429)। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।"
         }
+        if (e is GeminiRestException) {
+            return when (e.statusCode) {
+                400, 401, 403 ->
+                    "আপনার দেওয়া Gemini API Key সঠিক নয় বা অনুমতি নেই (${e.statusCode})। সেটিংস থেকে Key যাচাই করে আবার চেষ্টা করুন।"
+                404 ->
+                    "এই API Key-তে নির্বাচিত Gemini মডেলটি পাওয়া যায়নি (404)। অনুগ্রহ করে পরে আবার চেষ্টা করুন।"
+                429 ->
+                    "API Key-এর অনুরোধের সীমা অতিক্রম করেছে (429)। কিছুক্ষণ পর আবার চেষ্টা করুন।"
+                500, 502, 503, 504 ->
+                    "এই মুহূর্তে Gemini সার্ভারে অতিরিক্ত চাপ (${e.statusCode}) রয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।"
+                else -> e.message.ifBlank { "Gemini REST অনুরোধে ত্রুটি (${e.statusCode})।" }
+            }
+        }
+        if (e is IOException) {
+            return "নেটওয়ার্ক সংযোগ পাওয়া যায়নি। ইন্টারনেট চালু আছে কিনা পরীক্ষা করুন।"
+        }
         val msg = e.message.orEmpty()
         val lower = msg.lowercase()
         return when {
             "app check" in lower || "403" in lower ->
-                "Firebase App Check যাচাই সম্পন্ন হয়নি (403)। অনুগ্রহ করে পরে আবার চেষ্টা করুন।"
+                if (runtimeConfig.engineMode == AiEngineMode.FIREBASE_AI_LOGIC) {
+                    "Firebase App Check যাচাই সম্পন্ন হয়নি (403)। চাইলে 'AI ও অফলাইন মোড' থেকে নিজস্ব Gemini API Key দিয়েও চালাতে পারবেন।"
+                } else {
+                    "API Key অনুমতি যাচাই হয়নি (403)। অনুগ্রহ করে Key পরীক্ষা করুন।"
+                }
             "503" in lower || "overloaded" in lower || "high demand" in lower ->
                 "এই মুহূর্তে Gemini সার্ভারে অতিরিক্ত চাপ (503) রয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।"
             "429" in lower || "quota" in lower ->
@@ -213,20 +520,35 @@ class StudyHubAiRepository(
         cacheStore.clearAll()
     }
 
-    suspend fun pingServerAi(): String {
+    suspend fun pingServerAi(
+        runtimeConfig: AiRuntimeConfig = AiRuntimeConfig(),
+    ): String {
         return try {
-            val (text, modelUsed) = runWithFallback(primaryTextModel, fallbackTextModel) { model ->
-                streamText(model, "Reply with OK")
+            val pingTier = if (runtimeConfig.modelSelection == AiModelSelection.AUTO) {
+                AiTaskTier.LIGHTWEIGHT
+            } else {
+                AiTaskTier.BALANCED
             }
+            val (text, modelUsed) = executeTextInference(
+                runtimeConfig = runtimeConfig,
+                taskTier = pingTier,
+                prompt = "Reply with OK",
+            )
             if (text.isBlank()) {
                 throw IllegalStateException("Gemini থেকে খালি উত্তর পাওয়া গেছে।")
             }
-            "সংযোগ সফল! Google Gemini ($modelUsed) কার্যকর রয়েছে।"
+            val modeLabel = if (runtimeConfig.engineMode == AiEngineMode.CUSTOM_API_KEY) {
+                "নিজস্ব API Key"
+            } else {
+                "Firebase AI Logic"
+            }
+            val selLabel = runtimeConfig.modelSelection.labelBn
+            "সংযোগ সফল! Google Gemini ($modelUsed • $selLabel • $modeLabel) কার্যকর রয়েছে।"
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "AI ping failed", e)
-            throw IllegalStateException(mapUserErrorMessage(e), e)
+            throw IllegalStateException(mapUserErrorMessage(e, runtimeConfig), e)
         }
     }
 
@@ -234,8 +556,9 @@ class StudyHubAiRepository(
         uidScope: String,
         localProgressSummary: String,
         forceRefresh: Boolean = false,
+        runtimeConfig: AiRuntimeConfig = AiRuntimeConfig(),
     ): String {
-        val cacheKey = "${uidScope}:daily:${cacheStore.stableHash(localProgressSummary)}"
+        val cacheKey = "${uidScope}:daily:${runtimeConfig.modelSelection.name}:${cacheStore.stableHash(localProgressSummary)}"
         if (!forceRefresh) {
             cacheStore.getCachedString(cacheKey)?.let { return it }
         }
@@ -248,9 +571,12 @@ $localProgressSummary
 """.trim()
 
         return try {
-            val (text, _) = runWithFallback(primaryDailyInsightModel, fallbackDailyInsightModel) { model ->
-                streamText(model, prompt)
-            }
+            val (text, _) = executeTextInference(
+                runtimeConfig = runtimeConfig,
+                taskTier = AiTaskTier.LIGHTWEIGHT,
+                prompt = prompt,
+                systemInstructionText = "You are a helpful academic study assistant for HSC Business Studies students in Bangladesh. Respond concisely in natural Bengali.",
+            )
             if (text.isBlank()) {
                 throw IllegalStateException("AI থেকে কোনো উত্তর পাওয়া যায়নি।")
             }
@@ -260,7 +586,7 @@ $localProgressSummary
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Daily insight failed", e)
-            throw IllegalStateException(mapUserErrorMessage(e), e)
+            throw IllegalStateException(mapUserErrorMessage(e, runtimeConfig), e)
         }
     }
 
@@ -271,8 +597,9 @@ $localProgressSummary
         chapterTitle: String,
         existingTopics: List<String>,
         forceRefresh: Boolean = false,
+        runtimeConfig: AiRuntimeConfig = AiRuntimeConfig(),
     ): String {
-        val cacheInput = "$subjectName|$paperLabel|$chapterTitle|${existingTopics.joinToString(",")}"
+        val cacheInput = "${runtimeConfig.modelSelection.name}|$subjectName|$paperLabel|$chapterTitle|${existingTopics.joinToString(",")}"
         val cacheKey = "${uidScope}:chapter:${cacheStore.stableHash(cacheInput)}"
         if (!forceRefresh) {
             cacheStore.getCachedString(cacheKey)?.let { return it }
@@ -299,9 +626,11 @@ $localProgressSummary
 """.trim()
 
         return try {
-            val (text, _) = runWithFallback(primaryTextModel, fallbackTextModel) { model ->
-                streamText(model, prompt)
-            }
+            val (text, _) = executeTextInference(
+                runtimeConfig = runtimeConfig,
+                taskTier = AiTaskTier.BALANCED,
+                prompt = prompt,
+            )
             if (text.isBlank()) {
                 throw IllegalStateException("AI নোট খসড়া তৈরি করা যায়নি।")
             }
@@ -311,7 +640,7 @@ $localProgressSummary
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Chapter draft failed", e)
-            throw IllegalStateException(mapUserErrorMessage(e), e)
+            throw IllegalStateException(mapUserErrorMessage(e, runtimeConfig), e)
         }
     }
 
@@ -321,8 +650,9 @@ $localProgressSummary
         paperLabel: String,
         chapterHint: String,
         forceRefresh: Boolean = false,
+        runtimeConfig: AiRuntimeConfig = AiRuntimeConfig(),
     ): List<SyllabusDraftItem> {
-        val cacheInput = "$subjectName|$paperLabel|$chapterHint"
+        val cacheInput = "${runtimeConfig.modelSelection.name}|$subjectName|$paperLabel|$chapterHint"
         val cacheKey = "${uidScope}:syllabus:${cacheStore.stableHash(cacheInput)}"
         if (!forceRefresh) {
             cacheStore.getCachedJsonArray(cacheKey)?.let { arr ->
@@ -331,13 +661,13 @@ $localProgressSummary
             }
         }
 
-        val schema = Schema.obj(
+        val dualSchema = DualSchema.Obj(
             properties = mapOf(
-                "items" to Schema.array(
-                    items = Schema.obj(
+                "items" to DualSchema.Arr(
+                    items = DualSchema.Obj(
                         properties = mapOf(
-                            "titleBn" to Schema.string(description = "Concise topic title in Bengali"),
-                            "subtopicsText" to Schema.string(description = "Comma-separated key subtopics in Bengali"),
+                            "titleBn" to DualSchema.Str("Concise topic title in Bengali"),
+                            "subtopicsText" to DualSchema.Str("Comma-separated key subtopics in Bengali"),
                         )
                     ),
                     description = "3 to 5 syllabus topics for review",
@@ -352,12 +682,8 @@ Provide 3 to 5 concise study topics and subtopics in natural Bengali for student
 IMPORTANT: Never invent fake official NCTB circular numbers or claim guaranteed board syllabus status.
 """.trim()
 
-        val (primary, fallback) = structuredModelPair(schema)
-
         return try {
-            val (rawJson, _) = runWithFallback(primary, fallback) { model ->
-                streamText(model, prompt)
-            }
+            val rawJson = executeStructuredJsonInference(runtimeConfig, AiTaskTier.BALANCED, prompt, dualSchema)
             val arr = JSONObject(rawJson).getJSONArray("items")
             val items = parseSyllabusDraftArray(arr)
             if (items.isEmpty()) {
@@ -369,7 +695,7 @@ IMPORTANT: Never invent fake official NCTB circular numbers or claim guaranteed 
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Syllabus draft failed", e)
-            throw IllegalStateException(mapUserErrorMessage(e), e)
+            throw IllegalStateException(mapUserErrorMessage(e, runtimeConfig), e)
         }
     }
 
@@ -380,8 +706,9 @@ IMPORTANT: Never invent fake official NCTB circular numbers or claim guaranteed 
         existingChapterTitles: List<String>,
         hint: String = "",
         forceRefresh: Boolean = false,
+        runtimeConfig: AiRuntimeConfig = AiRuntimeConfig(),
     ): List<ChapterDraftItem> {
-        val cacheInput = "$subjectName|$paperLabel|${existingChapterTitles.joinToString("|")}|$hint"
+        val cacheInput = "${runtimeConfig.modelSelection.name}|$subjectName|$paperLabel|${existingChapterTitles.joinToString("|")}|$hint"
         val cacheKey = "${uidScope}:chaptersug:${cacheStore.stableHash(cacheInput)}"
         if (!forceRefresh) {
             cacheStore.getCachedJsonArray(cacheKey)?.let { arr ->
@@ -390,14 +717,14 @@ IMPORTANT: Never invent fake official NCTB circular numbers or claim guaranteed 
             }
         }
 
-        val schema = Schema.obj(
+        val dualSchema = DualSchema.Obj(
             properties = mapOf(
-                "items" to Schema.array(
-                    items = Schema.obj(
+                "items" to DualSchema.Arr(
+                    items = DualSchema.Obj(
                         properties = mapOf(
-                            "chapterNumber" to Schema.integer(description = "Suggested chapter number"),
-                            "titleBn" to Schema.string(description = "Chapter title in natural Bengali"),
-                            "summaryBn" to Schema.string(description = "Concise 1-sentence chapter summary in Bengali"),
+                            "chapterNumber" to DualSchema.IntNum("Suggested chapter number"),
+                            "titleBn" to DualSchema.Str("Chapter title in natural Bengali"),
+                            "summaryBn" to DualSchema.Str("Concise 1-sentence chapter summary in Bengali"),
                         )
                     ),
                     description = "3 to 5 missing study chapters",
@@ -420,12 +747,8 @@ Suggest 3 to 5 missing study chapters in natural Bengali for student review.
 IMPORTANT: Never invent fake official NCTB circular numbers or claim guaranteed board syllabus status.
 """.trim()
 
-        val (primary, fallback) = structuredModelPair(schema)
-
         return try {
-            val (rawJson, _) = runWithFallback(primary, fallback) { model ->
-                streamText(model, prompt)
-            }
+            val rawJson = executeStructuredJsonInference(runtimeConfig, AiTaskTier.BALANCED, prompt, dualSchema)
             val arr = JSONObject(rawJson).getJSONArray("items")
             val items = parseChapterSuggestionsArray(arr, existingChapterTitles)
             if (items.isEmpty()) {
@@ -437,7 +760,7 @@ IMPORTANT: Never invent fake official NCTB circular numbers or claim guaranteed 
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Chapter suggestions failed", e)
-            throw IllegalStateException(mapUserErrorMessage(e), e)
+            throw IllegalStateException(mapUserErrorMessage(e, runtimeConfig), e)
         }
     }
 
@@ -448,8 +771,9 @@ IMPORTANT: Never invent fake official NCTB circular numbers or claim guaranteed 
         chapterTitle: String,
         existingTopics: List<String>,
         forceRefresh: Boolean = false,
+        runtimeConfig: AiRuntimeConfig = AiRuntimeConfig(),
     ): List<FlashcardDraftItem> {
-        val cacheInput = "$subjectName|$paperLabel|$chapterTitle|${existingTopics.joinToString(",")}"
+        val cacheInput = "${runtimeConfig.modelSelection.name}|$subjectName|$paperLabel|$chapterTitle|${existingTopics.joinToString(",")}"
         val cacheKey = "${uidScope}:flashcards:${cacheStore.stableHash(cacheInput)}"
         if (!forceRefresh) {
             cacheStore.getCachedJsonArray(cacheKey)?.let { arr ->
@@ -458,13 +782,13 @@ IMPORTANT: Never invent fake official NCTB circular numbers or claim guaranteed 
             }
         }
 
-        val schema = Schema.obj(
+        val dualSchema = DualSchema.Obj(
             properties = mapOf(
-                "items" to Schema.array(
-                    items = Schema.obj(
+                "items" to DualSchema.Arr(
+                    items = DualSchema.Obj(
                         properties = mapOf(
-                            "frontText" to Schema.string(description = "Question or prompt term in Bengali"),
-                            "backText" to Schema.string(description = "Concise answer or definition in Bengali"),
+                            "frontText" to DualSchema.Str("Question or prompt term in Bengali"),
+                            "backText" to DualSchema.Str("Concise answer or definition in Bengali"),
                         )
                     ),
                     description = "4 concise active-recall flashcards",
@@ -485,12 +809,8 @@ Create 4 concise Bengali active-recall study flashcards (definition, formula, ke
 IMPORTANT: Never invent fake official NCTB circular numbers or claim guaranteed board exam questions.
 """.trim()
 
-        val (primary, fallback) = structuredModelPair(schema)
-
         return try {
-            val (rawJson, _) = runWithFallback(primary, fallback) { model ->
-                streamText(model, prompt)
-            }
+            val rawJson = executeStructuredJsonInference(runtimeConfig, AiTaskTier.BALANCED, prompt, dualSchema)
             val arr = JSONObject(rawJson).getJSONArray("items")
             val items = parseFlashcardsArray(arr)
             if (items.isEmpty()) {
@@ -502,7 +822,7 @@ IMPORTANT: Never invent fake official NCTB circular numbers or claim guaranteed 
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Flashcard generation failed", e)
-            throw IllegalStateException(mapUserErrorMessage(e), e)
+            throw IllegalStateException(mapUserErrorMessage(e, runtimeConfig), e)
         }
     }
 
@@ -514,9 +834,10 @@ IMPORTANT: Never invent fake official NCTB circular numbers or claim guaranteed 
         questionType: QuestionType,
         existingTopics: List<String>,
         forceRefresh: Boolean = false,
+        runtimeConfig: AiRuntimeConfig = AiRuntimeConfig(),
     ): List<PracticeQuestionDraftItem> {
         val cacheInput =
-            "$subjectName|$paperLabel|$chapterTitle|${questionType.name}|${existingTopics.joinToString(",")}"
+            "${runtimeConfig.modelSelection.name}|$subjectName|$paperLabel|$chapterTitle|${questionType.name}|${existingTopics.joinToString(",")}"
         val cacheKey = "${uidScope}:practice:${cacheStore.stableHash(cacheInput)}"
         if (!forceRefresh) {
             cacheStore.getCachedJsonArray(cacheKey)?.let { arr ->
@@ -525,18 +846,18 @@ IMPORTANT: Never invent fake official NCTB circular numbers or claim guaranteed 
             }
         }
 
-        val schema = Schema.obj(
+        val dualSchema = DualSchema.Obj(
             properties = mapOf(
-                "items" to Schema.array(
-                    items = Schema.obj(
+                "items" to DualSchema.Arr(
+                    items = DualSchema.Obj(
                         properties = mapOf(
-                            "promptText" to Schema.string(description = "Question prompt or full CQ stem and sub-questions"),
-                            "optionA" to Schema.string(description = "Option A text or empty string for CQ"),
-                            "optionB" to Schema.string(description = "Option B text or empty string for CQ"),
-                            "optionC" to Schema.string(description = "Option C text or empty string for CQ"),
-                            "optionD" to Schema.string(description = "Option D text or empty string for CQ"),
-                            "correctAnswer" to Schema.string(description = "Strictly A, B, C, or D for MCQ, or brief answer indicator for CQ"),
-                            "explanationText" to Schema.string(description = "Explanation for MCQ or solution outline for CQ"),
+                            "promptText" to DualSchema.Str("Question prompt or full CQ stem and sub-questions"),
+                            "optionA" to DualSchema.Str("Option A text or empty string for CQ"),
+                            "optionB" to DualSchema.Str("Option B text or empty string for CQ"),
+                            "optionC" to DualSchema.Str("Option C text or empty string for CQ"),
+                            "optionD" to DualSchema.Str("Option D text or empty string for CQ"),
+                            "correctAnswer" to DualSchema.Str("Strictly A, B, C, or D for MCQ, or brief answer indicator for CQ"),
+                            "explanationText" to DualSchema.Str("Explanation for MCQ or solution outline for CQ"),
                         )
                     ),
                     description = "List of practice questions",
@@ -568,12 +889,8 @@ IMPORTANT: Do NOT invent fake official NCTB board year citations.
 """.trim()
         }
 
-        val (primary, fallback) = structuredModelPair(schema, maxTokens = 8192)
-
         return try {
-            val (rawJson, _) = runWithFallback(primary, fallback) { model ->
-                streamText(model, prompt)
-            }
+            val rawJson = executeStructuredJsonInference(runtimeConfig, AiTaskTier.DEEP_REASONING, prompt, dualSchema, maxTokens = 8192)
             val arr = JSONObject(rawJson).getJSONArray("items")
             val items = parsePracticeQuestionsArray(arr, questionType)
             if (items.isEmpty()) {
@@ -585,7 +902,7 @@ IMPORTANT: Do NOT invent fake official NCTB board year citations.
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Practice question generation failed", e)
-            throw IllegalStateException(mapUserErrorMessage(e), e)
+            throw IllegalStateException(mapUserErrorMessage(e, runtimeConfig), e)
         }
     }
 
@@ -596,10 +913,11 @@ IMPORTANT: Do NOT invent fake official NCTB board year citations.
         questionCount: Int,
         hint: String = "",
         forceRefresh: Boolean = false,
+        runtimeConfig: AiRuntimeConfig = AiRuntimeConfig(),
     ): List<PracticeQuestionDraftItem> {
         val clampedCount = if (questionCount >= 10) 10 else 5
         val cleanHint = hint.trim()
-        val cacheInput = "$scopeTitle|$clampedCount|$cleanHint|${topicsContext.take(15).joinToString(",")}"
+        val cacheInput = "${runtimeConfig.modelSelection.name}|$scopeTitle|$clampedCount|$cleanHint|${topicsContext.take(15).joinToString(",")}"
         val cacheKey = "${uidScope}:livequiz:${cacheStore.stableHash(cacheInput)}"
         if (!forceRefresh) {
             cacheStore.getCachedJsonArray(cacheKey)?.let { arr ->
@@ -608,18 +926,18 @@ IMPORTANT: Do NOT invent fake official NCTB board year citations.
             }
         }
 
-        val schema = Schema.obj(
+        val dualSchema = DualSchema.Obj(
             properties = mapOf(
-                "items" to Schema.array(
-                    items = Schema.obj(
+                "items" to DualSchema.Arr(
+                    items = DualSchema.Obj(
                         properties = mapOf(
-                            "promptText" to Schema.string(description = "Clear HSC-level Bengali MCQ question prompt"),
-                            "optionA" to Schema.string(description = "Option A text in Bengali"),
-                            "optionB" to Schema.string(description = "Option B text in Bengali"),
-                            "optionC" to Schema.string(description = "Option C text in Bengali"),
-                            "optionD" to Schema.string(description = "Option D text in Bengali"),
-                            "correctAnswer" to Schema.string(description = "Strictly A, B, C, or D"),
-                            "explanationText" to Schema.string(description = "Concise Bengali explanation of why the answer is right"),
+                            "promptText" to DualSchema.Str("Clear HSC-level Bengali MCQ question prompt"),
+                            "optionA" to DualSchema.Str("Option A text in Bengali"),
+                            "optionB" to DualSchema.Str("Option B text in Bengali"),
+                            "optionC" to DualSchema.Str("Option C text in Bengali"),
+                            "optionD" to DualSchema.Str("Option D text in Bengali"),
+                            "correctAnswer" to DualSchema.Str("Strictly A, B, C, or D"),
+                            "explanationText" to DualSchema.Str("Concise Bengali explanation of why the answer is right"),
                         )
                     ),
                     description = "Exactly $clampedCount distinct HSC Bengali MCQs",
@@ -644,12 +962,8 @@ Provide clear, concise Bengali explanationText for every question.
 IMPORTANT: Do NOT invent fake official NCTB board year citations.
 """.trim()
 
-        val (primary, fallback) = structuredModelPair(schema, maxTokens = 8192)
-
         return try {
-            val (rawJson, _) = runWithFallback(primary, fallback) { model ->
-                streamText(model, prompt)
-            }
+            val rawJson = executeStructuredJsonInference(runtimeConfig, AiTaskTier.DEEP_REASONING, prompt, dualSchema, maxTokens = 8192)
             val arr = JSONObject(rawJson).getJSONArray("items")
             val items = parsePracticeQuestionsArray(arr, QuestionType.MCQ).take(clampedCount)
             if (items.isEmpty()) {
@@ -661,7 +975,7 @@ IMPORTANT: Do NOT invent fake official NCTB board year citations.
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Live quiz MCQ generation failed", e)
-            throw IllegalStateException(mapUserErrorMessage(e), e)
+            throw IllegalStateException(mapUserErrorMessage(e, runtimeConfig), e)
         }
     }
 
@@ -672,8 +986,9 @@ IMPORTANT: Do NOT invent fake official NCTB board year citations.
         correctCount: Int,
         missedSummary: String,
         forceRefresh: Boolean = false,
+        runtimeConfig: AiRuntimeConfig = AiRuntimeConfig(),
     ): String {
-        val cacheInput = "$scopeLabel|$totalCount|$correctCount|$missedSummary"
+        val cacheInput = "${runtimeConfig.modelSelection.name}|$scopeLabel|$totalCount|$correctCount|$missedSummary"
         val cacheKey = "${uidScope}:quizanalysis:${cacheStore.stableHash(cacheInput)}"
         if (!forceRefresh) {
             cacheStore.getCachedString(cacheKey)?.let { return it }
@@ -696,9 +1011,12 @@ ${missedSummary.ifBlank { "সব প্রশ্নের উত্তর স�
 """.trim()
 
         return try {
-            val (text, _) = runWithFallback(primaryDailyInsightModel, fallbackDailyInsightModel) { model ->
-                streamText(model, prompt)
-            }
+            val (text, _) = executeTextInference(
+                runtimeConfig = runtimeConfig,
+                taskTier = AiTaskTier.DEEP_REASONING,
+                prompt = prompt,
+                systemInstructionText = "You are a helpful academic study assistant for HSC Business Studies students in Bangladesh. Respond concisely in natural Bengali.",
+            )
             if (text.isBlank()) {
                 throw IllegalStateException("AI দুর্বলতা বিশ্লেষণ তৈরি করা যায়নি।")
             }
@@ -708,7 +1026,7 @@ ${missedSummary.ifBlank { "সব প্রশ্নের উত্তর স�
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Quiz weakness analysis failed", e)
-            throw IllegalStateException(mapUserErrorMessage(e), e)
+            throw IllegalStateException(mapUserErrorMessage(e, runtimeConfig), e)
         }
     }
 
@@ -736,6 +1054,7 @@ ${missedSummary.ifBlank { "সব প্রশ্নের উত্তর স�
         chatHistory: List<DailyPlannerChatMessage>,
         userInstruction: String?,
         forceRefresh: Boolean = false,
+        runtimeConfig: AiRuntimeConfig = AiRuntimeConfig(),
     ): DailyPlanGenerationResult {
         if (availableChapters.isEmpty()) {
             throw IllegalStateException("সব অধ্যায় ইতিমধ্যে সম্পন্ন হয়েছে অথবা কোনো অসমাপ্ত অধ্যায় নেই।")
@@ -769,7 +1088,7 @@ ${missedSummary.ifBlank { "সব প্রশ্নের উত্তর স�
             "শিক্ষার্থী আজ মোট $clampedMinutes মিনিট পড়ার সময় নির্ধারণ করেছেন। এই সময়ের মধ্যে সবচেয়ে কার্যকর ও ভারসাম্যপূর্ণ দৈনিক রুটিন তৈরি করুন।"
         }
 
-        val cacheKey = "${uidScope}:dailyplan:${cacheStore.stableHash("$dateKey|$clampedMinutes|$trimmedInstruction|${availableChapters.map { it.chapterId }}")}"
+        val cacheKey = "${uidScope}:dailyplan:${cacheStore.stableHash("${runtimeConfig.modelSelection.name}|$dateKey|$clampedMinutes|$trimmedInstruction|${availableChapters.map { it.chapterId }}")}"
         if (!forceRefresh && trimmedInstruction.isBlank()) {
             cacheStore.getCachedJsonObject(cacheKey)?.let { cachedObj ->
                 val parsed = parseDailyPlanJson(
@@ -783,21 +1102,21 @@ ${missedSummary.ifBlank { "সব প্রশ্নের উত্তর স�
             }
         }
 
-        val itemSchema = Schema.obj(
+        val itemDualSchema = DualSchema.Obj(
             mapOf(
-                "chapterId" to Schema.integer(),
-                "allocatedMinutes" to Schema.integer(),
-                "reasonBn" to Schema.string(),
-                "topicTitles" to Schema.array(Schema.string()),
+                "chapterId" to DualSchema.IntNum(),
+                "allocatedMinutes" to DualSchema.IntNum(),
+                "reasonBn" to DualSchema.Str(),
+                "topicTitles" to DualSchema.Arr(DualSchema.Str()),
             )
         )
-        val schema = Schema.obj(
+        val dualSchema = DualSchema.Obj(
             mapOf(
-                "assistantReplyBn" to Schema.string(),
-                "headlineBn" to Schema.string(),
-                "summaryBn" to Schema.string(),
-                "paceNoteBn" to Schema.string(),
-                "selectedChapters" to Schema.array(itemSchema),
+                "assistantReplyBn" to DualSchema.Str(),
+                "headlineBn" to DualSchema.Str(),
+                "summaryBn" to DualSchema.Str(),
+                "paceNoteBn" to DualSchema.Str(),
+                "selectedChapters" to DualSchema.Arr(itemDualSchema),
             )
         )
 
@@ -820,11 +1139,9 @@ $instructionBlock
 ৬. প্রতিটি নির্বাচিত অধ্যায়ের `topicTitles`-এ আজকের উপযোগী ২-৪টি টপিক রাখুন।
 """.trim()
 
-        val (primary, fallback) = structuredModelPair(schema, maxTokens = 4096)
         return try {
-            val (rawJson, _) = runWithFallback(primary, fallback) { model ->
-                streamText(model, prompt)
-            }
+            val plannerTier = if (trimmedInstruction.isBlank()) AiTaskTier.BALANCED else AiTaskTier.LIGHTWEIGHT
+            val rawJson = executeStructuredJsonInference(runtimeConfig, plannerTier, prompt, dualSchema, maxTokens = 4096)
             val root = JSONObject(rawJson)
             val parsed = parseDailyPlanJson(
                 obj = root,
@@ -840,7 +1157,7 @@ $instructionBlock
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Daily target AI planning failed", e)
-            throw IllegalStateException(mapUserErrorMessage(e), e)
+            throw IllegalStateException(mapUserErrorMessage(e, runtimeConfig), e)
         }
     }
 

@@ -1,7 +1,15 @@
 package com.example.data.local
 
+import com.example.domain.AiEngineMode
+import com.example.domain.AiModelSelection
 import com.example.domain.ChapterPriority
+import com.example.domain.DailyIntensity
+import com.example.domain.MaterialThemeStyle
 import com.example.domain.QuestionType
+import com.example.domain.TextMergeMode
+import com.example.domain.ThemeColorPreset
+import com.example.domain.ThemeMode
+import com.example.domain.UiEffectSettings
 import com.example.domain.VerificationStatus
 
 data class SeedChapter(
@@ -456,11 +464,26 @@ data class BackupSubjectNode(
     val chapters: List<BackupChapterNode>,
 )
 
+data class BackupPreferencesSnapshot(
+    val dailyIntensity: DailyIntensity = DailyIntensity.BALANCED,
+    val targetDays: Int? = null,
+    val dailyStudyMinutes: Int? = null,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val materialThemeStyle: MaterialThemeStyle = MaterialThemeStyle.MATERIAL_YOU,
+    val themeColorPreset: ThemeColorPreset = ThemeColorPreset.DYNAMIC,
+    val textMergeMode: TextMergeMode = TextMergeMode.OFF,
+    val aiModelSelection: AiModelSelection = AiModelSelection.AUTO,
+    val aiEngineMode: AiEngineMode = AiEngineMode.FIREBASE_AI_LOGIC,
+    val preferOfflineMode: Boolean = false,
+    val uiEffects: UiEffectSettings? = null,
+)
+
 data class BackupPayload(
     val schemaVersion: Int,
     val exportedAt: Long,
     val subjects: List<BackupSubjectNode>,
     val activityDays: List<StudyActivityDayEntity>,
+    val preferences: BackupPreferencesSnapshot? = null,
 )
 
 internal fun VerificationStatus.toLabelBn(): String = when (this) {
