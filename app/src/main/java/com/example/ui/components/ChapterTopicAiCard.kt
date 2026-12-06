@@ -363,13 +363,32 @@ fun ChapterTopicAiCard(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            OutlinedButton(onClick = { onRunTopicAudit(focusHint, true) }) {
+                            OutlinedButton(
+                                onClick = { onRunTopicAudit(focusHint, true) },
+                                modifier = Modifier.minimumInteractiveComponentSize(),
+                            ) {
                                 Text("আবার চেষ্টা")
                             }
-                            OutlinedButton(onClick = onOpenAiSettings) {
+                            if (!showModeControls) {
+                                OutlinedButton(
+                                    onClick = { showModeControls = true },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("topic_ai_error_switch_mode_button"),
+                                ) {
+                                    Text("ইঞ্জিন / মডেল বদলান")
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = onOpenAiSettings,
+                                modifier = Modifier.minimumInteractiveComponentSize(),
+                            ) {
                                 Text("AI মোড / Key সেটিংস")
                             }
-                            TextButton(onClick = onClearAudit) {
+                            TextButton(
+                                onClick = onClearAudit,
+                                modifier = Modifier.minimumInteractiveComponentSize(),
+                            ) {
                                 Text("বাতিল")
                             }
                         }

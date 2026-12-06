@@ -52,6 +52,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
@@ -99,6 +100,7 @@ import com.example.ui.formatStudyMinutesBn
 import com.example.ui.components.AddMoreStudySheet
 import com.example.ui.components.AuthErrorBanner
 import com.example.ui.components.ChapterPriorityBadge
+import com.example.ui.components.CompletedStudiesSheet
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.LabeledProgressBar
 import com.example.ui.components.ModeStatusPill
@@ -130,6 +132,7 @@ fun HomeScreen(
     var showInfoDialog by remember { mutableStateOf(false) }
     var showGoalDialog by remember { mutableStateOf(false) }
     var showAddMoreStudySheet by remember { mutableStateOf(false) }
+    var showCompletedStudiesSheet by remember { mutableStateOf(false) }
     var progressExpanded by rememberSaveable { mutableStateOf(false) }
     var todayTargetExpanded by rememberSaveable { mutableStateOf(true) }
 
@@ -267,10 +270,25 @@ fun HomeScreen(
                 guidance.isTodayTargetCompleted -> "সব সম্পন্ন"
                 else -> "${GuidanceEngine.toBanglaDigits(guidance.completedTodayCount)}/${GuidanceEngine.toBanglaDigits(guidance.recommendations.size)} সম্পন্ন"
             }
+            val todayDoneIds = guidance.recommendations
+                .filter { it.isTodayTargetCompleted || it.targetTopics.any { t -> t.isCompleted } }
+                .map { it.chapterId }
+                .toSet()
+            val extraDoneChapters = uiState.chapters.count { it.isCompleted && it.id !in todayDoneIds }
+            val completedActionCount = todayDoneIds.size + extraDoneChapters
+            val completedActionLabel = if (completedActionCount > 0) {
+                "শেষ করা (${GuidanceEngine.toBanglaDigits(completedActionCount)})"
+            } else {
+                "শেষ করা"
+            }
             SectionHeaderRow(
                 icon = Icons.Filled.EditNote,
                 title = "আজকের প্রস্তাবিত পড়া",
                 badgeText = badgeLabel,
+                actionLabel = completedActionLabel,
+                actionIcon = Icons.Filled.TaskAlt,
+                onActionClick = { showCompletedStudiesSheet = true },
+                actionTestTag = "open_completed_studies_button",
                 isExpanded = todayTargetExpanded,
                 onToggleExpand = { todayTargetExpanded = !todayTargetExpanded },
                 expandTestTag = "toggle_today_recommendations_expand",
@@ -326,104 +344,107 @@ fun HomeScreen(
             }
         }
 
-        if (todayTargetExpanded && guidance.isTodayTargetCompleted && guidance.recommendations.isNotEmpty()) {
-            item(key = "daily_target_completed_banner") {
-                val semantic = LocalStudySemanticColors.current
-                Card(
-                    shape = RoundedCornerShape(18.dp),
-                    colors = studyCardColors(),
-                    border = BorderStroke(1.2.dp, semantic.verifiedFg.copy(alpha = 0.55f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .studyCardGlow(18.dp)
-                        .testTag("daily_target_completed_card"),
-                ) {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.padding(16.dp),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        if (todayTargetExpanded) {
+            when {
+                guidance.recommendations.isEmpty() -> {
+                    item(key = "daily_target_empty_or_all_done") {
+                        EmptyStateCard(
+                            icon = Icons.Filled.CheckCircle,
+                            title = if (guidance.isAllCompleted) "সব অধ্যায় সম্পন্ন হয়েছে!" else "নতুন প্রস্তাবনা পাওয়া যায়নি",
+                            subtitle = if (guidance.isAllCompleted) {
+                                "অভিনন্দন! নিয়মিত রিভিশন কুইজ ও ফ্ল্যাশকার্ড দিয়ে প্রস্তুতি ঝালিয়ে নিন।"
+                            } else {
+                                "বিষয় ও অধ্যায় যোগ করলে এখানে প্রতিদিনের পড়ার পরামর্শ দেখাবে।"
+                            },
+                        )
+                    }
+                }
+                guidance.isTodayTargetCompleted -> {
+                    item(key = "daily_target_completed_banner") {
+                        val semantic = LocalStudySemanticColors.current
+                        Card(
+                            shape = RoundedCornerShape(18.dp),
+                            colors = studyCardColors(),
+                            border = BorderStroke(1.2.dp, semantic.verifiedFg.copy(alpha = 0.55f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .studyCardGlow(18.dp)
+                                .testTag("daily_target_completed_card"),
                         ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = semantic.verifiedBg,
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.padding(16.dp),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.CheckCircle,
-                                    contentDescription = null,
-                                    tint = semantic.verifiedFg,
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = semantic.verifiedBg,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.CheckCircle,
+                                            contentDescription = null,
+                                            tint = semantic.verifiedFg,
+                                            modifier = Modifier
+                                                .padding(8.dp)
+                                                .size(22.dp),
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "আজকের টার্গেট সম্পূর্ণ হয়েছে!",
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        Text(
+                                            text = "আপনার আজকের নির্ধারিত ${GuidanceEngine.toBanglaDigits(guidance.recommendations.size)}টি অধ্যায়ের পড়া সম্পন্ন হয়েছে। আপনি না চাইলে পরের দিনের অধ্যায় যোগ হবে না।",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                Button(
+                                    onClick = { showAddMoreStudySheet = true },
                                     modifier = Modifier
-                                        .padding(8.dp)
-                                        .size(22.dp),
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "আজকের টার্গেট সম্পন্ন হয়েছে!",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Text(
-                                    text = "আপনার আজকের নির্ধারিত ${GuidanceEngine.toBanglaDigits(guidance.recommendations.size)}টি অধ্যায়ের পড়া সফলভাবে শেষ হয়েছে। পরের দিনের অধ্যায় স্বয়ংক্রিয়ভাবে যোগ করা হয়নি।",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("add_more_study_button"),
+                                ) {
+                                    Icon(Icons.Filled.AddCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("আজকে আমি আরো পড়তে চাই")
+                                }
                             }
                         }
-                        Button(
+                    }
+                }
+                else -> {
+                    val orderedRecommendations = guidance.recommendations.sortedBy { it.isTodayTargetCompleted }
+                    items(orderedRecommendations, key = { it.chapterId }) { rec ->
+                        DailyRecommendationCard(
+                            item = rec,
+                            onClick = { onOpenChapter(rec.chapterId) },
+                            onComplete = { viewModel.toggleDailyRecommendationCheck(rec) },
+                            onToggleTopic = { idx, topic ->
+                                viewModel.toggleDailyTargetTopic(rec.chapterId, idx, topic)
+                            },
+                        )
+                    }
+
+                    item(key = "inline_add_more_study_action") {
+                        OutlinedButton(
                             onClick = { showAddMoreStudySheet = true },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .minimumInteractiveComponentSize()
-                                .testTag("add_more_study_button"),
+                                .testTag("add_more_study_secondary_button"),
                         ) {
-                            Icon(Icons.Filled.AddCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Filled.AddCircle, contentDescription = null, modifier = Modifier.size(17.dp))
                             Spacer(Modifier.width(8.dp))
                             Text("আজকে আমি আরো পড়তে চাই")
                         }
-                    }
-                }
-            }
-        }
-
-        if (todayTargetExpanded && guidance.recommendations.isEmpty()) {
-            item {
-                EmptyStateCard(
-                    icon = Icons.Filled.CheckCircle,
-                    title = if (guidance.isAllCompleted) "সব অধ্যায় সম্পন্ন হয়েছে!" else "নতুন প্রস্তাবনা পাওয়া যায়নি",
-                    subtitle = if (guidance.isAllCompleted) {
-                        "অভিনন্দন! নিয়মিত রিভিশন কুইজ ও ফ্ল্যাশকার্ড দিয়ে প্রস্তুতি ঝালিয়ে নিন।"
-                    } else {
-                        "বিষয় ও অধ্যায় যোগ করলে এখানে প্রতিদিনের পড়ার পরামর্শ দেখাবে।"
-                    },
-                )
-            }
-        } else if (todayTargetExpanded) {
-            items(guidance.recommendations, key = { it.chapterId }) { rec ->
-                DailyRecommendationCard(
-                    item = rec,
-                    onClick = { onOpenChapter(rec.chapterId) },
-                    onComplete = { viewModel.toggleDailyRecommendationCheck(rec) },
-                    onToggleTopic = { idx, topic ->
-                        viewModel.toggleDailyTargetTopic(rec.chapterId, idx, topic)
-                    },
-                )
-            }
-
-            if (!guidance.isTodayTargetCompleted) {
-                item(key = "inline_add_more_study_action") {
-                    OutlinedButton(
-                        onClick = { showAddMoreStudySheet = true },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
-                            .testTag("add_more_study_secondary_button"),
-                    ) {
-                        Icon(Icons.Filled.AddCircle, contentDescription = null, modifier = Modifier.size(17.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("আজকে আমি আরো পড়তে চাই")
                     }
                 }
             }
@@ -825,6 +846,26 @@ fun HomeScreen(
             onConfirmManualExtra = { wholeChapterIds, topicIdsByChapter ->
                 viewModel.appendManualExtraStudyItems(wholeChapterIds, topicIdsByChapter)
                 showAddMoreStudySheet = false
+            },
+        )
+    }
+
+    if (showCompletedStudiesSheet) {
+        CompletedStudiesSheet(
+            uiState = uiState,
+            onDismiss = { showCompletedStudiesSheet = false },
+            onOpenChapter = onOpenChapter,
+            onRestoreRecommendationToToday = { rec ->
+                viewModel.restoreCompletedRecommendationToToday(rec)
+            },
+            onToggleDailyTopicIncomplete = { chapterId, idx, topic ->
+                viewModel.toggleDailyTargetTopic(chapterId, idx, topic)
+            },
+            onReopenCompletedChapter = { chapterId, addToToday ->
+                viewModel.reopenCompletedChapter(chapterId, addToToday)
+            },
+            onReopenCompletedTopic = { topicId, addToToday ->
+                viewModel.reopenCompletedTopic(topicId, addToToday)
             },
         )
     }

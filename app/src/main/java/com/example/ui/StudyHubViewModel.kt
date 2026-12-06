@@ -44,6 +44,10 @@ import com.example.domain.FocusProblemItem
 import com.example.domain.MaterialThemeStyle
 import com.example.domain.PracticeQuestionDraftItem
 import com.example.domain.QuestionType
+import com.example.domain.RevisionAiGuideResult
+import com.example.domain.RevisionConfidence
+import com.example.domain.RevisionScopeMode
+import com.example.domain.ChapterRevisionRecord
 import com.example.domain.ScopedAiState
 import com.example.domain.StudyStreakSummary
 import com.example.domain.StudySummaryStats
@@ -58,6 +62,7 @@ import com.example.domain.VerificationStatus
 import com.example.security.AppCheckDiagnosticInfo
 import com.example.security.readLocalAppCheckMetadata
 import com.example.security.verifyAppCheckTokenLive
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -67,6 +72,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -135,6 +141,8 @@ data class StudyHubUiState(
     val savedLiveDraftIds: Set<String> = emptySet(),
     val quizAnalysisState: AiTaskState<String> = AiTaskState.Idle,
     val dailyTargetPlanner: DailyTargetPlannerUiState = DailyTargetPlannerUiState(),
+    val revisionRecords: Map<Long, ChapterRevisionRecord> = emptyMap(),
+    val revisionAiGuideState: AiTaskState<RevisionAiGuideResult> = AiTaskState.Idle,
     val isRefreshingApp: Boolean = false,
 )
 
@@ -163,6 +171,7 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
     private val flashcardDraftState = MutableStateFlow(ScopedAiState<List<FlashcardDraftItem>>(-1L, AiTaskState.Idle))
     private val practiceDraftState = MutableStateFlow(ScopedAiState<List<PracticeQuestionDraftItem>>(-1L, AiTaskState.Idle))
     private val quizAiSessionState = MutableStateFlow(QuizAiSessionSnapshot())
+    private val revisionSessionState = MutableStateFlow(RevisionSessionSnapshot())
     private val dailyTargetPlannerState = MutableStateFlow(DailyTargetPlannerUiState())
     private val isRefreshingApp = MutableStateFlow(false)
 
@@ -170,6 +179,11 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         val liveQuiz: AiTaskState<List<PracticeQuestionDraftItem>> = AiTaskState.Idle,
         val savedIds: Set<String> = emptySet(),
         val analysis: AiTaskState<String> = AiTaskState.Idle,
+    )
+
+    private data class RevisionSessionSnapshot(
+        val records: Map<Long, ChapterRevisionRecord> = emptyMap(),
+        val aiGuide: AiTaskState<RevisionAiGuideResult> = AiTaskState.Idle,
     )
 
     private var activeChapterDraftTargetId: Long = -1L
@@ -194,6 +208,7 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
     private var practiceDraftJob: Job? = null
     private var liveQuizJob: Job? = null
     private var quizAnalysisJob: Job? = null
+    private var revisionGuideJob: Job? = null
 
     private data class CoreDbSnapshot(
         val subjects: List<SubjectEntity>,
@@ -303,9 +318,10 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         coreDbFlow,
         authStatusFlow,
         aiAndFeedbackFlow,
-        quizAiSessionState,
+        combine(quizAiSessionState, revisionSessionState) { q, r -> q to r },
         dailyTargetPlannerState,
-    ) { dbSnap, authSnap, aiSnap, quizAiSnap, plannerSnap ->
+    ) { dbSnap, authSnap, aiSnap, sessionPair, plannerSnap ->
+        val (quizAiSnap, revisionSnap) = sessionPair
         val subjects = dbSnap.subjects
         val chapters = dbSnap.chapters
         val topics = dbSnap.topics
@@ -446,6 +462,8 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
             savedLiveDraftIds = quizAiSnap.savedIds,
             quizAnalysisState = quizAiSnap.analysis,
             dailyTargetPlanner = plannerSnap,
+            revisionRecords = revisionSnap.records,
+            revisionAiGuideState = revisionSnap.aiGuide,
             isRefreshingApp = aiSnap.refreshing,
         )
     }.stateIn(
@@ -466,6 +484,21 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
                 authLoading.value = false
                 val scope = activeCacheScope(user)
                 cachedAiCount.value = aiRepository.countCacheForUser(scope)
+                val loadedRevisions = withContext(Dispatchers.IO) {
+                    val primary = aiRepository.loadRevisionRecords(scope)
+                    if (primary.isEmpty() && user != null) {
+                        val guest = aiRepository.loadRevisionRecords("local_guest")
+                        if (guest.isNotEmpty()) {
+                            aiRepository.saveRevisionRecords(scope, guest)
+                            guest
+                        } else {
+                            primary
+                        }
+                    } else {
+                        primary
+                    }
+                }
+                revisionSessionState.value = revisionSessionState.value.copy(records = loadedRevisions)
                 dailyLockMutex.withLock {
                     val todayKey = GuidanceEngine.todayDateKey()
                     val current = dailyTargetPlannerState.value.activePlan
@@ -740,6 +773,11 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
             clearPracticeDrafts()
             clearLiveAiQuiz()
             clearQuizWeaknessAnalysis()
+            clearRevisionAiGuide()
+            val guestRevisions = withContext(Dispatchers.IO) {
+                aiRepository.loadRevisionRecords("local_guest")
+            }
+            revisionSessionState.value = RevisionSessionSnapshot(records = guestRevisions)
             dailyPlannerJob?.cancel()
             extraStudyJob?.cancel()
             dailyLockMutex.withLock {
@@ -765,7 +803,11 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             isRefreshingApp.value = true
             aiPingState.value = AiTaskState.Idle
-            cachedAiCount.value = aiRepository.countCacheForUser(activeCacheScope())
+            val scope = activeCacheScope()
+            cachedAiCount.value = aiRepository.countCacheForUser(scope)
+            val revRecords = withContext(Dispatchers.IO) { aiRepository.loadRevisionRecords(scope) }
+            revisionSessionState.value = revisionSessionState.value.copy(records = revRecords)
+            ensureTodayLockedPlanBeforeMutation()
             delay(250)
             isRefreshingApp.value = false
             if (showFeedback) {
@@ -1270,7 +1312,7 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
     }
 
     // AI Operations (Login-Free Firebase AI Logic OR Custom API Key + Smart Auto/Manual Model Selection)
-    private fun activeCacheScope(user: AuthUserSummary? = uiState.value.authUser): String =
+    private fun activeCacheScope(user: AuthUserSummary? = authUserFlow.value): String =
         user?.uid ?: "local_guest"
 
     private fun currentAiRuntimeConfig(prefs: StudyPreferencesData = uiState.value.preferences): AiRuntimeConfig =
@@ -1483,6 +1525,8 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
                 if (activeTopicAuditTargetId == targetId) {
                     topicAuditState.value = ScopedAiState(targetId, AiTaskState.Success(result))
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 if (activeTopicAuditTargetId == targetId) {
                     topicAuditState.value = ScopedAiState(
@@ -2303,6 +2347,7 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
             // Item completed via individual topics while leaving remaining chapter topics open:
             // tapping again marks all assigned today topics incomplete so user can re-study or adjust.
             viewModelScope.launch(Dispatchers.IO) {
+                ensureTodayLockedPlanBeforeMutation()
                 val topicIds = item.targetTopics.mapNotNull { it.topicId }
                 if (topicIds.isNotEmpty()) {
                     topicIds.forEach { tid ->
@@ -2327,6 +2372,95 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
                         aiRepository.saveActiveDailyPlan(scope, updatedPlan)
                         dailyTargetPlannerState.value = dailyTargetPlannerState.value.copy(activePlan = updatedPlan)
                     }
+                }
+            }
+        }
+    }
+
+    fun restoreCompletedRecommendationToToday(item: DailyRecommendationItem) {
+        toggleDailyRecommendationCheck(
+            if (item.isTodayTargetCompleted) item else item.copy(isTodayTargetCompleted = true)
+        )
+    }
+
+    fun reopenCompletedChapter(chapterId: Long, addToTodayPlan: Boolean) {
+        val state = uiState.value
+        val todayKey = GuidanceEngine.todayDateKey()
+        val scope = activeCacheScope(state.authUser)
+        viewModelScope.launch {
+            ensureTodayLockedPlanBeforeMutation()
+            val topicsForChapter = withContext(Dispatchers.IO) {
+                val ch = dao.getChapterById(chapterId) ?: return@withContext null
+                dao.updateChapter(ch.copy(isCompleted = false))
+                dao.setTopicsCompletedForChapter(chapterId, false)
+                ch to dao.getTopicsForChapter(chapterId)
+            } ?: return@launch
+
+            if (addToTodayPlan) {
+                val (ch, topics) = topicsForChapter
+                val currentPlan = dailyTargetPlannerState.value.activePlan?.takeIf { it.dateKey == todayKey }
+                val alreadyInPlan = currentPlan?.plannedChapters?.any { it.chapterId == chapterId } == true
+                if (!alreadyInPlan) {
+                    val chosenTopics = topics.take(4)
+                    val extraItem = AiPlannedChapterItem(
+                        chapterId = ch.id,
+                        allocatedMinutes = maxOf(25, chosenTopics.size * 15).coerceIn(25, 90),
+                        reasonBn = "রিভিশন ও পুনরায় পড়ার জন্য আজকের প্রস্তাবিত তালিকায় ফেরানো হয়েছে",
+                        topicTitles = chosenTopics.map { it.titleBn },
+                        targetTopicIds = chosenTopics.map { it.id },
+                        isManuallyAdded = true,
+                    )
+                    mergeAndSaveExtraItems(
+                        scope = scope,
+                        todayKey = todayKey,
+                        extraMinutes = extraItem.allocatedMinutes,
+                        newItems = listOf(extraItem),
+                        markAsAi = currentPlan?.isAiPlanned ?: false,
+                        assistantReply = null,
+                    )
+                }
+            }
+        }
+    }
+
+    fun reopenCompletedTopic(topicId: Long, addToTodayPlan: Boolean) {
+        val state = uiState.value
+        val todayKey = GuidanceEngine.todayDateKey()
+        val scope = activeCacheScope(state.authUser)
+        viewModelScope.launch {
+            ensureTodayLockedPlanBeforeMutation()
+            val topic = withContext(Dispatchers.IO) {
+                val existing = dao.getTopicById(topicId) ?: return@withContext null
+                dao.updateTopic(existing.copy(isCompleted = false))
+                dao.getChapterById(existing.chapterId)?.let { ch ->
+                    if (ch.isCompleted) {
+                        dao.updateChapter(ch.copy(isCompleted = false))
+                    }
+                }
+                existing
+            } ?: return@launch
+
+            if (addToTodayPlan) {
+                val currentPlan = dailyTargetPlannerState.value.activePlan?.takeIf { it.dateKey == todayKey }
+                val alreadyTargeted = currentPlan?.plannedChapters
+                    ?.any { it.chapterId == topic.chapterId && topic.id in it.targetTopicIds } == true
+                if (!alreadyTargeted) {
+                    val extraItem = AiPlannedChapterItem(
+                        chapterId = topic.chapterId,
+                        allocatedMinutes = 25,
+                        reasonBn = "পুনরায় পড়ার জন্য আজকের তালিকায় ফেরানো হয়েছে",
+                        topicTitles = listOf(topic.titleBn),
+                        targetTopicIds = listOf(topic.id),
+                        isManuallyAdded = true,
+                    )
+                    mergeAndSaveExtraItems(
+                        scope = scope,
+                        todayKey = todayKey,
+                        extraMinutes = 25,
+                        newItems = listOf(extraItem),
+                        markAsAi = currentPlan?.isAiPlanned ?: false,
+                        assistantReply = null,
+                    )
                 }
             }
         }
@@ -2625,7 +2759,7 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         val chapters = chaptersOverride ?: withContext(Dispatchers.IO) { dao.getAllChaptersOnce() }
         if (subjects.isEmpty() || chapters.isEmpty()) return null
         val topics = topicsOverride ?: withContext(Dispatchers.IO) { dao.getAllTopicsOnce() }
-        val prefs = prefsOverride ?: uiState.value.preferences
+        val prefs = prefsOverride ?: prefsStore.preferencesFlow.first()
 
         val offlineGuidance = GuidanceEngine.computeDailyGuidance(
             subjects = subjects,
@@ -2661,6 +2795,24 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         dailyLockMutex.withLock {
             val current = dailyTargetPlannerState.value.activePlan ?: return@withLock
             if (!current.isAiPlanned) {
+                val subjects = withContext(Dispatchers.IO) { dao.getAllSubjectsOnce() }
+                val chapters = withContext(Dispatchers.IO) { dao.getAllChaptersOnce() }
+                val topics = withContext(Dispatchers.IO) { dao.getAllTopicsOnce() }
+                val prefs = prefsStore.preferencesFlow.first()
+                val currentResolved = GuidanceEngine.resolveLockedDailyGuidance(
+                    plan = current,
+                    subjects = subjects,
+                    chapters = chapters,
+                    topics = topics,
+                    intensity = prefs.dailyIntensity,
+                    targetDays = prefs.targetDays,
+                    preferredDailyMinutes = prefs.dailyStudyMinutes,
+                )
+                if (currentResolved != null &&
+                    (currentResolved.isTodayTargetCompleted || currentResolved.completedTodayCount > 0)
+                ) {
+                    return@withLock
+                }
                 withContext(Dispatchers.IO) {
                     aiRepository.clearActiveDailyPlan(scope)
                 }
@@ -2668,6 +2820,222 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
                 ensureTodayLockedPlanLocked(scopeOverride = scope)
             }
         }
+    }
+
+    // Chapter-wise & Book-wise Revision System
+    fun recordChapterRevision(chapterId: Long, confidence: RevisionConfidence) {
+        val scope = activeCacheScope()
+        val now = System.currentTimeMillis()
+        val currentMap = revisionSessionState.value.records.toMutableMap()
+        val prev = currentMap[chapterId]
+        currentMap[chapterId] = ChapterRevisionRecord(
+            chapterId = chapterId,
+            revisionCount = (prev?.revisionCount ?: 0) + 1,
+            lastRevisedAtMs = now,
+            confidence = confidence,
+        )
+        revisionSessionState.value = revisionSessionState.value.copy(records = currentMap)
+        viewModelScope.launch(Dispatchers.IO) {
+            aiRepository.saveRevisionRecords(scope, currentMap)
+            recordActivityTodayLocked()
+        }
+    }
+
+    fun recordBookRevision(subjectId: Long, confidence: RevisionConfidence) {
+        val state = uiState.value
+        val subjectChapters = state.chapters.filter { it.subjectId == subjectId }
+        if (subjectChapters.isEmpty()) return
+        val scope = activeCacheScope(state.authUser)
+        val now = System.currentTimeMillis()
+        val currentMap = revisionSessionState.value.records.toMutableMap()
+        subjectChapters.forEach { ch ->
+            val prev = currentMap[ch.id]
+            currentMap[ch.id] = ChapterRevisionRecord(
+                chapterId = ch.id,
+                revisionCount = (prev?.revisionCount ?: 0) + 1,
+                lastRevisedAtMs = now,
+                confidence = confidence,
+            )
+        }
+        revisionSessionState.value = revisionSessionState.value.copy(records = currentMap)
+        viewModelScope.launch(Dispatchers.IO) {
+            aiRepository.saveRevisionRecords(scope, currentMap)
+            recordActivityTodayLocked()
+        }
+    }
+
+    fun clearChapterRevision(chapterId: Long) {
+        val scope = activeCacheScope()
+        val currentMap = revisionSessionState.value.records.toMutableMap()
+        if (currentMap.remove(chapterId) == null) return
+        revisionSessionState.value = revisionSessionState.value.copy(records = currentMap)
+        viewModelScope.launch(Dispatchers.IO) {
+            aiRepository.saveRevisionRecords(scope, currentMap)
+        }
+    }
+
+    fun requestRevisionAiGuide(
+        scopeMode: RevisionScopeMode,
+        subjectId: Long?,
+        chapterId: Long?,
+        studentHint: String = "",
+        forceRefresh: Boolean = false,
+    ) {
+        val state = uiState.value
+        if (!state.aiModeStatus.isAiActive) {
+            revisionSessionState.value = revisionSessionState.value.copy(
+                aiGuide = AiTaskState.Error(
+                    aiInactiveErrorMessage("অফলাইন মোড চালু আছে। রিভিশন AI শিট পেতে অনলাইন মোড চালু করুন।")
+                )
+            )
+            return
+        }
+
+        val subjectsById = state.subjects.associateBy { it.id }
+        val topicsByChapter = state.topics.groupBy { it.chapterId }
+        val flashcardsByChapter = state.flashcards.groupBy { it.chapterId }
+        val questionsByChapter = state.practiceQuestions.groupBy { it.chapterId }
+        val records = state.revisionRecords
+
+        val (scopeTitleBn, contextSummaryBn) = when (scopeMode) {
+            RevisionScopeMode.CHAPTER_WISE -> {
+                val chapter = state.chapters.firstOrNull { it.id == chapterId }
+                    ?: subjectId?.let { sid -> state.chapters.firstOrNull { it.subjectId == sid } }
+                    ?: state.chapters.firstOrNull()
+                if (chapter == null) {
+                    revisionSessionState.value = revisionSessionState.value.copy(
+                        aiGuide = AiTaskState.Error("রিভিশন গাইড তৈরির জন্য কোনো অধ্যায় পাওয়া যায়নি।")
+                    )
+                    return
+                }
+                val subject = subjectsById[chapter.subjectId]
+                val title = "${subject?.nameBn ?: "বিষয়"} (${subject?.paperLabel.orEmpty()}) • অধ্যায় ${GuidanceEngine.toBanglaDigits(chapter.chapterNumber)}: ${chapter.titleBn}"
+                val chTopics = topicsByChapter[chapter.id].orEmpty()
+                val chCards = flashcardsByChapter[chapter.id].orEmpty()
+                val chQuestions = questionsByChapter[chapter.id].orEmpty()
+                val rec = records[chapter.id]
+
+                val summary = buildString {
+                    appendLine("বিষয়: ${subject?.nameBn ?: ""} (${subject?.paperLabel.orEmpty()})")
+                    appendLine("অধ্যায় ${chapter.chapterNumber}: ${chapter.titleBn}")
+                    if (chapter.summaryBn.isNotBlank()) {
+                        appendLine("অধ্যায়ের সারাংশ: ${chapter.summaryBn}")
+                    }
+                    appendLine("অধ্যায়ের অবস্থা: ${if (chapter.isCompleted) "পড়া সম্পন্ন" else "চলমান"}, গুরুত্ব: ${chapter.priorityLevel.labelBn}")
+                    if (rec != null && rec.revisionCount > 0) {
+                        appendLine("রিভিশন সংখ্যা: ${rec.revisionCount} বার, আত্মবিশ্বাস: ${rec.confidence.labelBn}")
+                    } else {
+                        appendLine("রিভিশন সংখ্যা: এখনো রিভিশন দেওয়া হয়নি")
+                    }
+                    if (chTopics.isNotEmpty()) {
+                        appendLine("মূল টপিকসমূহ:")
+                        chTopics.take(10).forEach { topic ->
+                            val status = if (topic.isCompleted) "পড়া হয়েছে" else "বাকি"
+                            val subs = topic.subtopicsText.trim().takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+                            appendLine("- ${topic.titleBn}$subs [$status]")
+                        }
+                    }
+                    if (chapter.noteText.isNotBlank()) {
+                        appendLine("শিক্ষার্থীর সংরক্ষিত নোট (সারাংশ): ${chapter.noteText.take(450)}")
+                    }
+                    val weakCards = chCards.filter { it.masteryLevel < 2 }
+                    if (weakCards.isNotEmpty()) {
+                        appendLine("দুর্বল ফ্ল্যাশকার্ড (${weakCards.size}টি):")
+                        weakCards.take(4).forEach { card ->
+                            appendLine("- প্রশ্ন: ${card.frontText} | উত্তর: ${card.backText.take(100)}")
+                        }
+                    }
+                    val revQuestions = chQuestions.filter { it.needsRevision }
+                    if (revQuestions.isNotEmpty()) {
+                        appendLine("ভুল/রিভিশন প্রয়োজনীয় প্রশ্ন (${revQuestions.size}টি):")
+                        revQuestions.take(4).forEach { q ->
+                            appendLine("- ${q.promptText.take(140)}")
+                        }
+                    }
+                }.trim()
+                title to summary
+            }
+
+            RevisionScopeMode.BOOK_WISE -> {
+                val targetSubject = subjectId?.let { subjectsById[it] }
+                val targetSubjects = if (targetSubject != null) listOf(targetSubject) else state.subjects
+                val targetChapters = if (targetSubject != null) {
+                    state.chapters.filter { it.subjectId == targetSubject.id }
+                } else {
+                    state.chapters
+                }
+                if (targetChapters.isEmpty()) {
+                    revisionSessionState.value = revisionSessionState.value.copy(
+                        aiGuide = AiTaskState.Error("রিভিশন গাইড তৈরির জন্য কোনো বই বা অধ্যায় পাওয়া যায়নি।")
+                    )
+                    return
+                }
+                val title = if (targetSubject != null) {
+                    "${targetSubject.nameBn} (${targetSubject.paperLabel})"
+                } else {
+                    "সব HSC ব্যবসায় শিক্ষা বইসমূহ (${GuidanceEngine.toBanglaDigits(targetSubjects.size)}টি)"
+                }
+                val summary = buildString {
+                    appendLine("বই/বিষয়ের পরিধি: $title")
+                    targetSubjects.take(8).forEach { sub ->
+                        val subChapters = targetChapters.filter { it.subjectId == sub.id }
+                        val revisedCount = subChapters.count { (records[it.id]?.revisionCount ?: 0) > 0 }
+                        val weakCount = subChapters.count {
+                            records[it.id]?.confidence == RevisionConfidence.NEEDS_WORK ||
+                                questionsByChapter[it.id].orEmpty().any { q -> q.needsRevision }
+                        }
+                        appendLine("বই: ${sub.nameBn} (${sub.paperLabel}) — মোট অধ্যায় ${subChapters.size}, রিভিশন ${revisedCount}, দুর্বল/বাকি অংশ $weakCount")
+                        subChapters
+                            .sortedWith(compareBy<ChapterEntity> { records[it.id]?.confidence?.level ?: 0 }.thenByDescending { it.priorityLevel.ordinal })
+                            .take(6)
+                            .forEach { ch ->
+                                val rec = records[ch.id]
+                                val revInfo = if (rec != null && rec.revisionCount > 0) {
+                                    "রিভিশন ${rec.revisionCount}বার (${rec.confidence.shortBn})"
+                                } else {
+                                    "রিভিশন বাকি"
+                                }
+                                val weakQCount = questionsByChapter[ch.id].orEmpty().count { it.needsRevision }
+                                appendLine("  * অধ্যায় ${ch.chapterNumber} ${ch.titleBn} [$revInfo, গুরুত্ব: ${ch.priorityLevel.labelBn}, রিভিশন প্রশ্ন: $weakQCount]")
+                            }
+                    }
+                }.trim()
+                title to summary
+            }
+        }
+
+        val scope = activeCacheScope(state.authUser)
+        val config = currentAiRuntimeConfig(state.preferences)
+        revisionGuideJob?.cancel()
+        revisionSessionState.value = revisionSessionState.value.copy(aiGuide = AiTaskState.Loading)
+        revisionGuideJob = viewModelScope.launch {
+            try {
+                val result = aiRepository.generateRevisionGuide(
+                    uidScope = scope,
+                    scopeMode = scopeMode,
+                    scopeTitleBn = scopeTitleBn,
+                    contextSummaryBn = contextSummaryBn,
+                    studentHint = studentHint,
+                    forceRefresh = forceRefresh,
+                    runtimeConfig = config,
+                )
+                refreshCacheCounter()
+                revisionSessionState.value = revisionSessionState.value.copy(
+                    aiGuide = AiTaskState.Success(result),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                revisionSessionState.value = revisionSessionState.value.copy(
+                    aiGuide = AiTaskState.Error(e.message ?: "AI রিভিশন গাইড তৈরি করা যায়নি।"),
+                )
+            }
+        }
+    }
+
+    fun clearRevisionAiGuide() {
+        revisionGuideJob?.cancel()
+        revisionSessionState.value = revisionSessionState.value.copy(aiGuide = AiTaskState.Idle)
     }
 }
 

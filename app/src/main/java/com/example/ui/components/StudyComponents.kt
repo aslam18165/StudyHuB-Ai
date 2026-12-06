@@ -1,10 +1,13 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -12,11 +15,14 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -31,6 +37,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.BuildCircle
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -40,11 +47,13 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -57,6 +66,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -76,7 +86,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -93,6 +105,7 @@ import com.example.domain.StudyStreakSummary
 import com.example.domain.SubjectWithStats
 import com.example.domain.ThemeMode
 import com.example.domain.VerificationStatus
+import com.example.ui.navigation.StudyRoutes
 import com.example.ui.navigation.TopTabKey
 import com.example.ui.theme.LocalStudySemanticColors
 
@@ -810,6 +823,7 @@ fun SectionHeaderRow(
     title: String,
     badgeText: String? = null,
     actionLabel: String? = null,
+    actionIcon: ImageVector? = null,
     onActionClick: (() -> Unit)? = null,
     actionTestTag: String? = null,
     isExpanded: Boolean? = null,
@@ -852,14 +866,30 @@ fun SectionHeaderRow(
                     modifier = Modifier.size(16.dp),
                 )
             }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (!badgeText.isNullOrBlank()) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!badgeText.isNullOrBlank() && actionLabel != null && onActionClick != null) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    ) {
+                        Text(
+                            text = badgeText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 1.dp),
+                        )
+                    }
+                }
+            }
+            if (!badgeText.isNullOrBlank() && (actionLabel == null || onActionClick == null)) {
                 Surface(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.surfaceVariant,
@@ -875,28 +905,43 @@ fun SectionHeaderRow(
             }
         }
 
-        if (actionLabel != null && onActionClick != null) {
-            TextButton(
-                onClick = onActionClick,
-                modifier = if (actionTestTag != null) Modifier.testTag(actionTestTag) else Modifier,
-            ) {
-                Text(
-                    text = actionLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (actionLabel != null && onActionClick != null) {
+                TextButton(
+                    onClick = onActionClick,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = (if (actionTestTag != null) Modifier.testTag(actionTestTag) else Modifier)
+                        .minimumInteractiveComponentSize(),
+                ) {
+                    if (actionIcon != null) {
+                        Icon(
+                            imageVector = actionIcon,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    Text(
+                        text = actionLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                    )
+                }
             }
-        } else if (isExpanded != null && onToggleExpand != null) {
-            IconButton(
-                onClick = onToggleExpand,
-                modifier = (if (expandTestTag != null) Modifier.testTag(expandTestTag) else Modifier)
-                    .minimumInteractiveComponentSize(),
-            ) {
-                Icon(
-                    imageVector = if (isExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                    contentDescription = if (isExpanded) "সংক্ষিপ্ত করুন" else "বিস্তারিত দেখুন",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            if (isExpanded != null && onToggleExpand != null) {
+                IconButton(
+                    onClick = onToggleExpand,
+                    modifier = (if (expandTestTag != null) Modifier.testTag(expandTestTag) else Modifier)
+                        .minimumInteractiveComponentSize(),
+                ) {
+                    Icon(
+                        imageVector = if (isExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        contentDescription = if (isExpanded) "সংক্ষিপ্ত করুন" else "বিস্তারিত দেখুন",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
@@ -1056,15 +1101,17 @@ private data class NavTabMeta(
 
 private val TOP_NAV_ITEMS = listOf(
     NavTabMeta(TopTabKey.HOME, "হোম", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
-    NavTabMeta(TopTabKey.SUBJECTS, "বিষয়", Icons.Filled.MenuBook, Icons.Outlined.MenuBook, "nav_subjects"),
+    NavTabMeta(TopTabKey.REVISION, "রিভিশন", Icons.Filled.History, Icons.Filled.History, "nav_revision"),
     NavTabMeta(TopTabKey.STUDY_MATERIALS, "সংগ্রহ", Icons.Filled.Layers, Icons.Outlined.Layers, "nav_materials"),
-    NavTabMeta(TopTabKey.SETTINGS, "সেটিংস", Icons.Filled.Settings, Icons.Outlined.Settings, "nav_settings"),
+    NavTabMeta(TopTabKey.MORE_MENU, "মেনু", Icons.Filled.Close, Icons.Filled.Menu, "nav_menu"),
 )
 
 @Composable
 fun FloatingCapsuleNavigationBar(
     currentTab: TopTabKey,
+    isMenuOpen: Boolean,
     onSelectTab: (TopTabKey) -> Unit,
+    onToggleMenu: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -1075,61 +1122,279 @@ fun FloatingCapsuleNavigationBar(
             .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
         Surface(
-            shape = CircleShape,
+            shape = RoundedCornerShape(28.dp),
             color = studyCardContainerColor(MaterialTheme.colorScheme.surface),
             contentColor = MaterialTheme.colorScheme.onSurface,
-            tonalElevation = 6.dp,
-            shadowElevation = 10.dp,
+            tonalElevation = 8.dp,
+            shadowElevation = 12.dp,
             border = studyCardBorder(),
             modifier = Modifier
                 .widthIn(max = 520.dp)
                 .fillMaxWidth()
-                .studyCardGlow(32.dp)
+                .studyCardGlow(28.dp)
                 .testTag("floating_capsule_nav_bar"),
         ) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(6.dp),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
             ) {
                 TOP_NAV_ITEMS.forEach { item ->
-                    val selected = currentTab == item.tab
-                    val bg = if (selected) {
-                        MaterialTheme.colorScheme.primaryContainer
+                    val isMenuItem = item.tab == TopTabKey.MORE_MENU
+                    val selected = if (isMenuItem) {
+                        isMenuOpen || currentTab == TopTabKey.MORE_MENU
                     } else {
-                        MaterialTheme.colorScheme.surface.copy(alpha = 0f)
+                        !isMenuOpen && currentTab == item.tab
                     }
-                    val fg = if (selected) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
+                    val targetBg = when {
+                        isMenuItem && isMenuOpen -> MaterialTheme.colorScheme.primary
+                        selected -> MaterialTheme.colorScheme.primaryContainer
+                        else -> Color.Transparent
+                    }
+                    val targetFg = when {
+                        isMenuItem && isMenuOpen -> MaterialTheme.colorScheme.onPrimary
+                        selected -> MaterialTheme.colorScheme.onPrimaryContainer
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    val bg by animateColorAsState(targetValue = targetBg, animationSpec = tween(180), label = "nav_bg_${item.tab.name}")
+                    val fg by animateColorAsState(targetValue = targetFg, animationSpec = tween(180), label = "nav_fg_${item.tab.name}")
+
+                    val iconVector = if (isMenuItem) {
+                        if (isMenuOpen) Icons.Filled.Close else Icons.Filled.Menu
                     } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                        if (selected) item.selectedIcon else item.unselectedIcon
                     }
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                        modifier = Modifier
-                            .weight(1f)
-                            .minimumInteractiveComponentSize()
-                            .clip(CircleShape)
-                            .background(bg)
-                            .clickable { onSelectTab(item.tab) }
-                            .padding(vertical = 6.dp, horizontal = 4.dp)
-                            .testTag(item.testTag),
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f),
                     ) {
-                        Icon(
-                            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                            contentDescription = item.labelBn,
-                            tint = fg,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Text(
-                            text = item.labelBn,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            ),
-                            color = fg,
-                            maxLines = 1,
-                        )
+                        if (isMenuItem) {
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(26.dp)
+                                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(bg)
+                                .clickable {
+                                    if (isMenuItem) onToggleMenu() else onSelectTab(item.tab)
+                                }
+                                .padding(vertical = 7.dp, horizontal = 4.dp)
+                                .testTag(item.testTag),
+                        ) {
+                            Icon(
+                                imageVector = iconVector,
+                                contentDescription = item.labelBn,
+                                tint = fg,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                text = item.labelBn,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                ),
+                                color = fg,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private data class FloatingMenuOptionMeta(
+    val route: String,
+    val labelBn: String,
+    val subtitleBn: String,
+    val icon: ImageVector,
+    val testTag: String,
+)
+
+@Composable
+fun RightFloatingMenuBar(
+    visible: Boolean,
+    currentRoute: String?,
+    onDismiss: () -> Unit,
+    onOpenSubjects: () -> Unit,
+    onOpenMySubjects: () -> Unit,
+    onOpenAiSettings: () -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val options = listOf(
+        FloatingMenuOptionMeta(
+            route = StudyRoutes.SUBJECTS,
+            labelBn = "বিষয়সমূহ",
+            subtitleBn = "সকল বই ও অধ্যায়",
+            icon = Icons.Filled.MenuBook,
+            testTag = "floating_menu_subjects",
+        ),
+        FloatingMenuOptionMeta(
+            route = StudyRoutes.MY_SUBJECTS,
+            labelBn = "আমার বিষয়",
+            subtitleBn = "বুকমার্ক ও নোটসমূহ",
+            icon = Icons.Filled.Bookmarks,
+            testTag = "floating_menu_my_subjects",
+        ),
+        FloatingMenuOptionMeta(
+            route = StudyRoutes.AI_SETTINGS,
+            labelBn = "AI মোড ও Key",
+            subtitleBn = "ইঞ্জিন ও মডেল নিয়ন্ত্রণ",
+            icon = Icons.Filled.AutoAwesome,
+            testTag = "floating_menu_ai_settings",
+        ),
+        FloatingMenuOptionMeta(
+            route = StudyRoutes.SETTINGS,
+            labelBn = "সেটিংস",
+            subtitleBn = "থিম, ব্যাকআপ ও লক্ষ্য",
+            icon = Icons.Filled.Settings,
+            testTag = "floating_menu_settings",
+        ),
+    )
+
+    Box(modifier = modifier.fillMaxSize()) {
+        if (visible) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.16f))
+                    .clickable(
+                        indication = null,
+                        interactionSource = remember { MutableInteractionSource() },
+                        onClick = onDismiss,
+                    )
+                    .testTag("right_floating_menu_scrim"),
+            )
+        }
+
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(tween(170)) + scaleIn(
+                initialScale = 0.88f,
+                transformOrigin = TransformOrigin(1f, 1f),
+                animationSpec = tween(190),
+            ) + expandVertically(expandFrom = Alignment.Bottom, animationSpec = tween(190)),
+            exit = fadeOut(tween(130)) + scaleOut(
+                targetScale = 0.9f,
+                transformOrigin = TransformOrigin(1f, 1f),
+                animationSpec = tween(140),
+            ) + shrinkVertically(shrinkTowards = Alignment.Bottom, animationSpec = tween(140)),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(end = 16.dp, bottom = 92.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = studyCardContainerColor(MaterialTheme.colorScheme.surface),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                tonalElevation = 10.dp,
+                shadowElevation = 16.dp,
+                border = studyCardBorder(),
+                modifier = Modifier
+                    .widthIn(min = 204.dp, max = 236.dp)
+                    .studyCardGlow(22.dp)
+                    .testTag("right_floating_menu_bar"),
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(8.dp),
+                ) {
+                    Text(
+                        text = "অতিরিক্ত মেনু",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                    options.forEach { option ->
+                        val active = currentRoute == option.route
+                        val itemBg = if (active) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            Color.Transparent
+                        }
+                        val itemFg = if (active) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        }
+                        val subFg = if (active) {
+                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f)
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(itemBg)
+                                .clickable {
+                                    onDismiss()
+                                    when (option.route) {
+                                        StudyRoutes.SUBJECTS -> onOpenSubjects()
+                                        StudyRoutes.MY_SUBJECTS -> onOpenMySubjects()
+                                        StudyRoutes.AI_SETTINGS -> onOpenAiSettings()
+                                        StudyRoutes.SETTINGS -> onOpenSettings()
+                                    }
+                                }
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                .testTag(option.testTag),
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        if (active) {
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                                        }
+                                    ),
+                            ) {
+                                Icon(
+                                    imageVector = option.icon,
+                                    contentDescription = option.labelBn,
+                                    tint = if (active) MaterialTheme.colorScheme.primary else itemFg,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = option.labelBn,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                                    ),
+                                    color = itemFg,
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    text = option.subtitleBn,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = subFg,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1140,7 +1405,10 @@ fun FloatingCapsuleNavigationBar(
 @Composable
 fun StudyNavRail(
     currentTab: TopTabKey,
+    currentRoute: String?,
     onSelectTab: (TopTabKey) -> Unit,
+    onOpenSubjects: () -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     NavigationRail(
@@ -1159,20 +1427,65 @@ fun StudyNavRail(
             )
         },
     ) {
-        TOP_NAV_ITEMS.forEach { item ->
-            val selected = currentTab == item.tab
-            NavigationRailItem(
-                selected = selected,
-                onClick = { onSelectTab(item.tab) },
-                icon = {
-                    Icon(
-                        imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                        contentDescription = item.labelBn,
-                    )
-                },
-                label = { Text(item.labelBn) },
-                modifier = Modifier.testTag("rail_${item.testTag}"),
-            )
-        }
+        NavigationRailItem(
+            selected = currentTab == TopTabKey.HOME,
+            onClick = { onSelectTab(TopTabKey.HOME) },
+            icon = {
+                Icon(
+                    imageVector = if (currentTab == TopTabKey.HOME) Icons.Filled.Home else Icons.Outlined.Home,
+                    contentDescription = "হোম",
+                )
+            },
+            label = { Text("হোম") },
+            modifier = Modifier.testTag("rail_nav_home"),
+        )
+        NavigationRailItem(
+            selected = currentTab == TopTabKey.REVISION,
+            onClick = { onSelectTab(TopTabKey.REVISION) },
+            icon = {
+                Icon(
+                    imageVector = Icons.Filled.History,
+                    contentDescription = "রিভিশন",
+                )
+            },
+            label = { Text("রিভিশন") },
+            modifier = Modifier.testTag("rail_nav_revision"),
+        )
+        NavigationRailItem(
+            selected = currentTab == TopTabKey.STUDY_MATERIALS,
+            onClick = { onSelectTab(TopTabKey.STUDY_MATERIALS) },
+            icon = {
+                Icon(
+                    imageVector = if (currentTab == TopTabKey.STUDY_MATERIALS) Icons.Filled.Layers else Icons.Outlined.Layers,
+                    contentDescription = "সংগ্রহ",
+                )
+            },
+            label = { Text("সংগ্রহ") },
+            modifier = Modifier.testTag("rail_nav_materials"),
+        )
+        NavigationRailItem(
+            selected = currentRoute == StudyRoutes.SUBJECTS,
+            onClick = onOpenSubjects,
+            icon = {
+                Icon(
+                    imageVector = if (currentRoute == StudyRoutes.SUBJECTS) Icons.Filled.MenuBook else Icons.Outlined.MenuBook,
+                    contentDescription = "বিষয়",
+                )
+            },
+            label = { Text("বিষয়") },
+            modifier = Modifier.testTag("rail_nav_subjects"),
+        )
+        NavigationRailItem(
+            selected = currentRoute == StudyRoutes.SETTINGS,
+            onClick = onOpenSettings,
+            icon = {
+                Icon(
+                    imageVector = if (currentRoute == StudyRoutes.SETTINGS) Icons.Filled.Settings else Icons.Outlined.Settings,
+                    contentDescription = "সেটিংস",
+                )
+            },
+            label = { Text("সেটিংস") },
+            modifier = Modifier.testTag("rail_nav_settings"),
+        )
     }
 }

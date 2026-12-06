@@ -2,7 +2,11 @@ package com.example
 
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.data.ai.isNonTransientAiFailure
+import com.example.data.ai.isTransientAiFailure
+import com.example.data.ai.mapAiErrorMessage
 import com.example.data.ai.parseChapterTopicAuditJson
+import com.example.data.ai.parseRevisionAiGuideJson
 import com.example.data.ai.resolveModelRoute
 import com.example.data.local.BackupExportManager
 import com.example.data.local.BackupPreferencesSnapshot
@@ -22,6 +26,8 @@ import com.example.domain.DailyIntensity
 import com.example.domain.FocusProblemType
 import com.example.domain.MaterialThemeStyle
 import com.example.domain.QuestionType
+import com.example.domain.RevisionConfidence
+import com.example.domain.RevisionScopeMode
 import com.example.domain.TextMergeMode
 import com.example.domain.ThemeColorPreset
 import com.example.domain.ThemeMode
@@ -43,6 +49,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -747,5 +755,258 @@ class OfflineStudyGuidanceTest {
         assertTrue(result.existingReviews.isEmpty())
         assertEquals(1, result.missingTopics.size)
         assertTrue(result.overallSummaryBn.contains("১") || result.overallSummaryBn.contains("1"))
+    }
+
+    @Test
+    fun `completing locked chapters or unrelated chapters stays in completed mode until explicit extra study is added`() {
+        val subjects = listOf(
+            SubjectEntity(1L, "হিসাববিজ্ঞান", "১ম পত্র", "ব্যবসায় শিক্ষা", "২৫৩", 1, true),
+            SubjectEntity(2L, "ব্যবসায় সংগঠন", "১ম পত্র", "ব্যবসায় শিক্ষা", "২৭৭", 2, true),
+            SubjectEntity(3L, "ফিন্যান্স", "১ম পত্র", "ব্যবসায় শিক্ষা", "২৯২", 3, true),
+        )
+        val ch10 = ChapterEntity(10L, 1L, 1, "অধ্যায় ১", "", false, orderIndex = 1, priorityLevel = ChapterPriority.BOARD_FOCUS)
+        val ch20 = ChapterEntity(20L, 2L, 1, "অধ্যায় ২", "", false, orderIndex = 1, priorityLevel = ChapterPriority.BOARD_FOCUS)
+        val ch30 = ChapterEntity(30L, 3L, 1, "অধ্যায় ৩", "", false, orderIndex = 1, priorityLevel = ChapterPriority.NORMAL)
+        val ch40 = ChapterEntity(40L, 1L, 2, "অধ্যায় ৪", "", false, orderIndex = 2, priorityLevel = ChapterPriority.NORMAL)
+
+        val lockedPlan = GuidanceEngine.buildOfflineLockedPlan(
+            dateKey = "2026-12-06",
+            dailyMinutes = 120,
+            guidance = GuidanceEngine.computeDailyGuidance(
+                subjects = subjects,
+                chapters = listOf(ch10, ch20, ch30, ch40),
+                topics = emptyList(),
+                intensity = DailyIntensity.BALANCED,
+                targetDays = null,
+            ),
+        )
+
+        // Complete ch10, ch20, AND an unrelated chapter ch30 outside today's plan
+        val afterDoneAndExtraExternal = GuidanceEngine.resolveLockedDailyGuidance(
+            plan = lockedPlan,
+            subjects = subjects,
+            chapters = listOf(
+                ch10.copy(isCompleted = true),
+                ch20.copy(isCompleted = true),
+                ch30.copy(isCompleted = true),
+                ch40,
+            ),
+            topics = emptyList(),
+            intensity = DailyIntensity.BALANCED,
+        )!!
+        assertTrue(afterDoneAndExtraExternal.isTodayTargetCompleted)
+        assertEquals(listOf(10L, 20L), afterDoneAndExtraExternal.recommendations.map { it.chapterId })
+
+        // User explicitly clicks "আজকে আমি আরো পড়তে চাই" and adds ch40
+        val expanded = GuidanceEngine.mergeExtraItemsIntoLockedPlan(
+            todayKey = "2026-12-06",
+            basePlan = lockedPlan,
+            extraMinutes = 45,
+            newItems = listOf(
+                AiPlannedChapterItem(
+                    chapterId = 40L,
+                    allocatedMinutes = 45,
+                    reasonBn = "অতিরিক্ত পড়া",
+                    topicTitles = emptyList(),
+                    targetTopicIds = emptyList(),
+                    isManuallyAdded = true,
+                )
+            ),
+            markAsAi = false,
+        )
+        val afterExtraAdded = GuidanceEngine.resolveLockedDailyGuidance(
+            plan = expanded,
+            subjects = subjects,
+            chapters = listOf(
+                ch10.copy(isCompleted = true),
+                ch20.copy(isCompleted = true),
+                ch30.copy(isCompleted = true),
+                ch40,
+            ),
+            topics = emptyList(),
+            intensity = DailyIntensity.BALANCED,
+        )!!
+        assertFalse(afterExtraAdded.isTodayTargetCompleted)
+        assertEquals(listOf(10L, 20L, 40L), afterExtraAdded.recommendations.map { it.chapterId })
+
+        // Once ch40 is completed, returns cleanly to completed state
+        val afterExtraCompleted = GuidanceEngine.resolveLockedDailyGuidance(
+            plan = expanded,
+            subjects = subjects,
+            chapters = listOf(
+                ch10.copy(isCompleted = true),
+                ch20.copy(isCompleted = true),
+                ch30.copy(isCompleted = true),
+                ch40.copy(isCompleted = true),
+            ),
+            topics = emptyList(),
+            intensity = DailyIntensity.BALANCED,
+        )!!
+        assertTrue(afterExtraCompleted.isTodayTargetCompleted)
+        assertEquals("আজকের টার্গেট সম্পন্ন হয়েছে!", afterExtraCompleted.headlineBn)
+    }
+
+    @Test
+    fun `ai error classifier retries transient UnknownException and never leaks raw English message`() {
+        class UnknownException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
+
+        // Plain SSE UnknownException -> eligible for unary/model fallback, mapped to clear Bengali
+        val plainStreamErr = UnknownException("Something unexpected happened.")
+        assertFalse(isNonTransientAiFailure(plainStreamErr))
+        assertTrue(isTransientAiFailure(plainStreamErr))
+        val plainMsg = mapAiErrorMessage(plainStreamErr, AiEngineMode.FIREBASE_AI_LOGIC)
+        assertFalse(plainMsg.contains("Something unexpected happened"))
+        assertTrue(plainMsg.contains("Firebase AI"))
+
+        // UnknownException wrapping SocketTimeoutException -> transient, mapped to timeout guidance
+        val wrappedTimeout = UnknownException("Something unexpected happened.", SocketTimeoutException("timeout"))
+        assertTrue(isTransientAiFailure(wrappedTimeout))
+        val timeoutMsg = mapAiErrorMessage(wrappedTimeout, AiEngineMode.FIREBASE_AI_LOGIC)
+        assertTrue(timeoutMsg.contains("সময়সীমা"))
+
+        // UnknownException wrapping UnknownHostException (offline) -> non-transient fail-fast, network message
+        val wrappedOffline = UnknownException("Something unexpected happened.", UnknownHostException("firebasevertexai.googleapis.com"))
+        assertTrue(isNonTransientAiFailure(wrappedOffline))
+        assertFalse(isTransientAiFailure(wrappedOffline))
+        val offlineMsg = mapAiErrorMessage(wrappedOffline, AiEngineMode.FIREBASE_AI_LOGIC)
+        assertTrue(offlineMsg.contains("নেটওয়ার্ক"))
+
+        // UnknownException wrapping App Check / 403 -> non-transient fail-fast, App Check message
+        val wrappedAppCheck = UnknownException("Something unexpected happened.", IllegalStateException("HTTP 403 App attestation failed"))
+        assertTrue(isNonTransientAiFailure(wrappedAppCheck))
+        assertFalse(isTransientAiFailure(wrappedAppCheck))
+        val appCheckMsg = mapAiErrorMessage(wrappedAppCheck, AiEngineMode.FIREBASE_AI_LOGIC)
+        assertTrue(appCheckMsg.contains("App Check"))
+
+        // Existing Bengali error message is preserved verbatim
+        val bengaliErr = IllegalStateException("টপিক রিচেক বা নতুন টপিক বিশ্লেষণ পাওয়া যায়নি।")
+        assertEquals("টপিক রিচেক বা নতুন টপিক বিশ্লেষণ পাওয়া যায়নি।", mapAiErrorMessage(bengaliErr))
+    }
+
+    @Test
+    fun `reopening a completed chapter unlocks completed daily target or merges it back into today plan`() {
+        val subjects = listOf(
+            SubjectEntity(1L, "হিসাববিজ্ঞান", "১ম পত্র", "ব্যবসায় শিক্ষা", "২৫৩", 1, true),
+        )
+        val ch10 = ChapterEntity(10L, 1L, 1, "অধ্যায় ১", "", isCompleted = true, orderIndex = 1)
+        val ch20 = ChapterEntity(20L, 1L, 2, "অধ্যায় ২", "", isCompleted = true, orderIndex = 2)
+
+        val lockedPlan = com.example.domain.AiDailyTargetPlan(
+            dateKey = "2026-12-06",
+            dailyMinutes = 90,
+            headlineBn = "আজকের লক্ষ্য",
+            summaryBn = "",
+            paceNoteBn = "",
+            plannedChapters = listOf(
+                AiPlannedChapterItem(
+                    chapterId = 10L,
+                    allocatedMinutes = 45,
+                    reasonBn = "বোর্ড ফোকাস",
+                    topicTitles = emptyList(),
+                    targetTopicIds = emptyList(),
+                )
+            ),
+            isAiPlanned = false,
+        )
+
+        // Initially ch10 is completed so today's target is marked done
+        val doneGuidance = GuidanceEngine.resolveLockedDailyGuidance(
+            plan = lockedPlan,
+            subjects = subjects,
+            chapters = listOf(ch10, ch20),
+            topics = emptyList(),
+            intensity = DailyIntensity.BALANCED,
+        )!!
+        assertTrue(doneGuidance.isTodayTargetCompleted)
+
+        // Uncomplete ch10 (part of today's plan) -> unlocks today's target immediately
+        val restoredToday = GuidanceEngine.resolveLockedDailyGuidance(
+            plan = lockedPlan,
+            subjects = subjects,
+            chapters = listOf(ch10.copy(isCompleted = false), ch20),
+            topics = emptyList(),
+            intensity = DailyIntensity.BALANCED,
+        )!!
+        assertFalse(restoredToday.isTodayTargetCompleted)
+        assertEquals(listOf(10L), restoredToday.recommendations.map { it.chapterId })
+
+        // Reopen ch20 (completed earlier, outside locked plan) and merge into today's plan
+        val mergedWithCh20 = GuidanceEngine.mergeExtraItemsIntoLockedPlan(
+            todayKey = "2026-12-06",
+            basePlan = lockedPlan,
+            extraMinutes = 45,
+            newItems = listOf(
+                AiPlannedChapterItem(
+                    chapterId = 20L,
+                    allocatedMinutes = 45,
+                    reasonBn = "পুনরায় পড়ার জন্য ফেরানো হয়েছে",
+                    topicTitles = emptyList(),
+                    targetTopicIds = emptyList(),
+                    isManuallyAdded = true,
+                )
+            ),
+            markAsAi = false,
+        )
+        val afterCh20Restored = GuidanceEngine.resolveLockedDailyGuidance(
+            plan = mergedWithCh20,
+            subjects = subjects,
+            chapters = listOf(ch10, ch20.copy(isCompleted = false)),
+            topics = emptyList(),
+            intensity = DailyIntensity.BALANCED,
+        )!!
+        assertFalse(afterCh20Restored.isTodayTargetCompleted)
+        assertEquals(listOf(10L, 20L), afterCh20Restored.recommendations.map { it.chapterId })
+        assertFalse(afterCh20Restored.recommendations.first { it.chapterId == 20L }.isTodayTargetCompleted)
+    }
+
+    @Test
+    fun `revision ai guide json parser handles chapter-wise, book-wise, and empty fallback fields`() {
+        val chapterJson = JSONObject()
+            .put("headlineBn", "জাবেদা দ্রুত রিভিশন শিট")
+            .put("priorityFocusBn", "দুর্বল প্রশ্ন এবং ডেবিট-ক্রেডিট নিয়ম আগে ঝালাই করুন।")
+            .put(
+                "keyTakeaways",
+                JSONArray()
+                    .put("সম্পদ ও ব্যয় বৃদ্ধি পেলে ডেবিট হয়।")
+                    .put("দায়, মূলধন ও আয় বৃদ্ধি পেলে ক্রেডিট হয়।")
+            )
+            .put(
+                "selfCheckPrompts",
+                JSONArray().put(
+                    JSONObject()
+                        .put("questionBn", "বাট্টা প্রাপ্তি কোন হিসাব?")
+                        .put("answerBn", "এটি আয় হিসাব এবং ক্রেডিট হয়।")
+                )
+            )
+            .put("examTrapTipBn", "বিক্রয় ফেরত ও ক্রয় ফেরতের দিক উল্টে ফেলবেন না।")
+
+        val chapterGuide = parseRevisionAiGuideJson(
+            obj = chapterJson,
+            scopeMode = RevisionScopeMode.CHAPTER_WISE,
+            scopeTitleBn = "হিসাববিজ্ঞান • অধ্যায় ২: হিসাবের বইসমূহ",
+        )
+        assertEquals(RevisionScopeMode.CHAPTER_WISE, chapterGuide.scopeMode)
+        assertEquals("জাবেদা দ্রুত রিভিশন শিট", chapterGuide.headlineBn)
+        assertEquals(2, chapterGuide.keyTakeaways.size)
+        assertEquals(1, chapterGuide.selfCheckPrompts.size)
+        assertEquals("বাট্টা প্রাপ্তি কোন হিসাব?", chapterGuide.selfCheckPrompts[0].questionBn)
+        assertEquals("বিক্রয় ফেরত ও ক্রয় ফেরতের দিক উল্টে ফেলবেন না।", chapterGuide.examTrapTipBn)
+
+        // Sparse JSON falls back cleanly for Book-wise mode
+        val sparseBookGuide = parseRevisionAiGuideJson(
+            obj = JSONObject(),
+            scopeMode = RevisionScopeMode.BOOK_WISE,
+            scopeTitleBn = "ব্যবসায় সংগঠন ও ব্যবস্থাপনা (১ম পত্র)",
+        )
+        assertEquals(RevisionScopeMode.BOOK_WISE, sparseBookGuide.scopeMode)
+        assertTrue(sparseBookGuide.headlineBn.contains("ব্যবসায় সংগঠন ও ব্যবস্থাপনা"))
+        assertTrue(sparseBookGuide.priorityFocusBn.isNotBlank())
+        assertTrue(sparseBookGuide.keyTakeaways.isEmpty())
+
+        // Confidence mapping sanity check
+        assertEquals(RevisionConfidence.NEEDS_WORK, RevisionConfidence.fromLevel(1))
+        assertEquals(RevisionConfidence.MODERATE, RevisionConfidence.fromLevel(2))
+        assertEquals(RevisionConfidence.MASTERED, RevisionConfidence.fromLevel(3))
+        assertEquals(RevisionConfidence.MODERATE, RevisionConfidence.fromLevel(99))
     }
 }

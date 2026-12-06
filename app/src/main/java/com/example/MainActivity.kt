@@ -1,8 +1,10 @@
 package com.example
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -17,6 +19,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -31,6 +36,7 @@ import androidx.navigation.navArgument
 import com.example.security.configureAppCheck
 import com.example.ui.StudyHubViewModel
 import com.example.ui.components.FloatingCapsuleNavigationBar
+import com.example.ui.components.RightFloatingMenuBar
 import com.example.ui.components.StudyAmbientEffectShell
 import com.example.ui.components.StudyNavRail
 import com.example.ui.navigation.StudyRoutes
@@ -43,6 +49,7 @@ import com.example.ui.screens.GlobalSearchScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MySubjectsScreen
 import com.example.ui.screens.RevisionQuizScreen
+import com.example.ui.screens.RevisionSystemScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.StudyMaterialsScreen
 import com.example.ui.screens.SubjectDetailsScreen
@@ -55,6 +62,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            splashScreen.setOnExitAnimationListener { it.remove() }
+        }
         // Must execute synchronously before any Firebase.ai call or ViewModel access
         configureAppCheck(this, intent)
         enableEdgeToEdge()
@@ -89,26 +99,36 @@ private fun StudyHubAppShell(viewModel: StudyHubViewModel) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
+    var isFloatingMenuOpen by rememberSaveable { mutableStateOf(false) }
+
+    BackHandler(enabled = isFloatingMenuOpen) {
+        isFloatingMenuOpen = false
+    }
 
     val currentTab: TopTabKey? = when (currentRoute) {
         StudyRoutes.HOME -> TopTabKey.HOME
-        StudyRoutes.SUBJECTS -> TopTabKey.SUBJECTS
+        StudyRoutes.REVISION_HUB -> TopTabKey.REVISION
         StudyRoutes.STUDY_MATERIALS -> TopTabKey.STUDY_MATERIALS
-        StudyRoutes.SETTINGS -> TopTabKey.SETTINGS
+        StudyRoutes.SUBJECTS,
+        StudyRoutes.SETTINGS -> TopTabKey.MORE_MENU
         else -> null
     }
 
-    val onSelectTab: (TopTabKey) -> Unit = { tab ->
-        val route = when (tab) {
-            TopTabKey.HOME -> StudyRoutes.HOME
-            TopTabKey.SUBJECTS -> StudyRoutes.SUBJECTS
-            TopTabKey.STUDY_MATERIALS -> StudyRoutes.STUDY_MATERIALS
-            TopTabKey.SETTINGS -> StudyRoutes.SETTINGS
-        }
+    val navigateTopDestination: (String) -> Unit = { route ->
+        isFloatingMenuOpen = false
         navController.navigate(route) {
             popUpTo(StudyRoutes.HOME) { saveState = true }
             launchSingleTop = true
             restoreState = true
+        }
+    }
+
+    val onSelectTab: (TopTabKey) -> Unit = { tab ->
+        when (tab) {
+            TopTabKey.HOME -> navigateTopDestination(StudyRoutes.HOME)
+            TopTabKey.REVISION -> navigateTopDestination(StudyRoutes.REVISION_HUB)
+            TopTabKey.STUDY_MATERIALS -> navigateTopDestination(StudyRoutes.STUDY_MATERIALS)
+            TopTabKey.MORE_MENU -> isFloatingMenuOpen = !isFloatingMenuOpen
         }
     }
 
@@ -132,7 +152,10 @@ private fun StudyHubAppShell(viewModel: StudyHubViewModel) {
                 if (isWideScreen) {
                     StudyNavRail(
                         currentTab = currentTab ?: TopTabKey.HOME,
+                        currentRoute = currentRoute,
                         onSelectTab = onSelectTab,
+                        onOpenSubjects = { navigateTopDestination(StudyRoutes.SUBJECTS) },
+                        onOpenSettings = { navigateTopDestination(StudyRoutes.SETTINGS) },
                     )
                 }
 
@@ -157,7 +180,7 @@ private fun StudyHubAppShell(viewModel: StudyHubViewModel) {
                                 HomeScreen(
                                     uiState = uiState,
                                     viewModel = viewModel,
-                                    onOpenSubjects = { onSelectTab(TopTabKey.SUBJECTS) },
+                                    onOpenSubjects = { navigateTopDestination(StudyRoutes.SUBJECTS) },
                                     onOpenSubject = { subjectId ->
                                         navController.navigate(StudyRoutes.subjectDetails(subjectId))
                                     },
@@ -172,6 +195,23 @@ private fun StudyHubAppShell(viewModel: StudyHubViewModel) {
                                     },
                                     onOpenRevisionQuiz = {
                                         navController.navigate(StudyRoutes.revisionQuiz())
+                                    },
+                                    bottomContentPadding = bottomBarPad,
+                                )
+                            }
+
+                            composable(StudyRoutes.REVISION_HUB) {
+                                RevisionSystemScreen(
+                                    uiState = uiState,
+                                    viewModel = viewModel,
+                                    onOpenChapter = { chapterId ->
+                                        navController.navigate(StudyRoutes.chapterDetails(chapterId))
+                                    },
+                                    onOpenRevisionQuiz = { sid, cid ->
+                                        navController.navigate(StudyRoutes.revisionQuiz(sid, cid))
+                                    },
+                                    onOpenAiSettings = {
+                                        navController.navigate(StudyRoutes.AI_SETTINGS)
                                     },
                                     bottomContentPadding = bottomBarPad,
                                 )
@@ -382,9 +422,27 @@ private fun StudyHubAppShell(viewModel: StudyHubViewModel) {
                     }
 
                     if (!isWideScreen && currentTab != null) {
+                        RightFloatingMenuBar(
+                            visible = isFloatingMenuOpen,
+                            currentRoute = currentRoute,
+                            onDismiss = { isFloatingMenuOpen = false },
+                            onOpenSubjects = { navigateTopDestination(StudyRoutes.SUBJECTS) },
+                            onOpenMySubjects = {
+                                isFloatingMenuOpen = false
+                                navController.navigate(StudyRoutes.MY_SUBJECTS)
+                            },
+                            onOpenAiSettings = {
+                                isFloatingMenuOpen = false
+                                navController.navigate(StudyRoutes.AI_SETTINGS)
+                            },
+                            onOpenSettings = { navigateTopDestination(StudyRoutes.SETTINGS) },
+                            modifier = Modifier.align(Alignment.BottomEnd),
+                        )
                         FloatingCapsuleNavigationBar(
                             currentTab = currentTab,
+                            isMenuOpen = isFloatingMenuOpen,
                             onSelectTab = onSelectTab,
+                            onToggleMenu = { isFloatingMenuOpen = !isFloatingMenuOpen },
                             modifier = Modifier.align(Alignment.BottomCenter),
                         )
                     }

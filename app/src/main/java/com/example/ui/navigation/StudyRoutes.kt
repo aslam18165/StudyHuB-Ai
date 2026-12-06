@@ -2,13 +2,14 @@ package com.example.ui.navigation
 
 enum class TopTabKey {
     HOME,
-    SUBJECTS,
+    REVISION,
     STUDY_MATERIALS,
-    SETTINGS,
+    MORE_MENU,
 }
 
 object StudyRoutes {
     const val HOME = "home"
+    const val REVISION_HUB = "revision_hub"
     const val SUBJECTS = "subjects"
     const val STUDY_MATERIALS = "study_materials"
     const val SETTINGS = "settings"

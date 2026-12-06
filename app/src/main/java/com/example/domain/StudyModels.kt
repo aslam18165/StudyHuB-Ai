@@ -473,3 +473,45 @@ data class ScopedAiState<T>(
     val targetId: Long,
     val state: AiTaskState<T>,
 )
+
+enum class RevisionScopeMode(val labelBn: String) {
+    CHAPTER_WISE("অধ্যায়ভিত্তিক"),
+    BOOK_WISE("বই ভিত্তিক"),
+}
+
+enum class RevisionConfidence(
+    val level: Int,
+    val labelBn: String,
+    val shortBn: String,
+) {
+    NEEDS_WORK(1, "আবার দেখতে হবে", "দুর্বল"),
+    MODERATE(2, "মোটামুটি আয়ত্ত", "মোটামুটি"),
+    MASTERED(3, "ভালো আয়ত্ত", "আয়ত্ত");
+
+    companion object {
+        fun fromLevel(level: Int): RevisionConfidence =
+            entries.firstOrNull { it.level == level } ?: MODERATE
+    }
+}
+
+data class ChapterRevisionRecord(
+    val chapterId: Long,
+    val revisionCount: Int = 0,
+    val lastRevisedAtMs: Long = 0L,
+    val confidence: RevisionConfidence = RevisionConfidence.MODERATE,
+)
+
+data class RevisionRecallItem(
+    val questionBn: String,
+    val answerBn: String,
+)
+
+data class RevisionAiGuideResult(
+    val scopeMode: RevisionScopeMode,
+    val scopeTitleBn: String,
+    val headlineBn: String,
+    val priorityFocusBn: String,
+    val keyTakeaways: List<String>,
+    val selfCheckPrompts: List<RevisionRecallItem>,
+    val examTrapTipBn: String,
+)

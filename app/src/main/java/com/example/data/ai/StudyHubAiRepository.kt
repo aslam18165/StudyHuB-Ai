@@ -9,11 +9,16 @@ import com.example.domain.AiModelSelection
 import com.example.domain.AiPlannedChapterItem
 import com.example.domain.AiTaskTier
 import com.example.domain.ChapterDraftItem
+import com.example.domain.ChapterRevisionRecord
 import com.example.domain.ChapterTopicAuditResult
 import com.example.domain.DailyPlannerChatMessage
 import com.example.domain.FlashcardDraftItem
 import com.example.domain.PracticeQuestionDraftItem
 import com.example.domain.QuestionType
+import com.example.domain.RevisionAiGuideResult
+import com.example.domain.RevisionConfidence
+import com.example.domain.RevisionRecallItem
+import com.example.domain.RevisionScopeMode
 import com.example.domain.SyllabusDraftItem
 import com.example.domain.TopicRecheckItem
 import com.google.firebase.Firebase
@@ -24,6 +29,7 @@ import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.ThinkingLevel
+import com.google.firebase.ai.type.UnknownException
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
@@ -35,13 +41,21 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
+import java.io.EOFException
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.ConnectException
 import java.net.HttpURLConnection
+import java.net.NoRouteToHostException
+import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.URLEncoder
+import java.net.UnknownHostException
 import java.util.concurrent.ConcurrentHashMap
+import javax.net.ssl.SSLException
 
 data class AiRuntimeConfig(
     val engineMode: AiEngineMode = AiEngineMode.FIREBASE_AI_LOGIC,
@@ -82,7 +96,7 @@ private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
 private const val GEMINI_REST_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 
-private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:404|429|503|504)\\b")
+private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:404|429|500|502|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
 private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "unavailable",
@@ -96,6 +110,248 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "deadline exceeded",
     "not found",
 )
+
+internal class GeminiRestException(
+    val statusCode: Int,
+    override val message: String,
+) : Exception(message)
+
+internal fun collectAiErrorCauses(e: Throwable): List<Throwable> =
+    generateSequence(e) { it.cause }.take(8).toList()
+
+internal fun collectAiErrorChainText(e: Throwable): String =
+    collectAiErrorCauses(e)
+        .joinToString(" | ") { "${it::class.java.simpleName}: ${it.message.orEmpty()}" }
+        .lowercase()
+
+internal fun isAppCheckFailureText(chainLower: String): Boolean =
+    "app check" in chainLower ||
+        "appcheck" in chainLower ||
+        "app attestation" in chainLower ||
+        "firebaseappcheck" in chainLower ||
+        "attestation" in chainLower ||
+        "play integrity" in chainLower ||
+        "safetynet" in chainLower
+
+internal fun isOfflineNetworkError(causes: List<Throwable>, chainLower: String): Boolean =
+    causes.any { it is UnknownHostException || it is NoRouteToHostException } ||
+        "unable to resolve host" in chainLower ||
+        "network is unreachable" in chainLower ||
+        "nodename nor servname" in chainLower ||
+        "unresolvedaddress" in chainLower
+
+internal fun isNonTransientAiFailure(e: Throwable): Boolean {
+    val causes = collectAiErrorCauses(e)
+    val chainLower = collectAiErrorChainText(e)
+    if (isAppCheckFailureText(chainLower) || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(chainLower)) {
+        return true
+    }
+    if (causes.any { it is GeminiRestException && it.statusCode in setOf(400, 401, 403) }) {
+        return true
+    }
+    if (
+        "permission_denied" in chainLower ||
+        "permission denied" in chainLower ||
+        "unauthorized" in chainLower ||
+        "forbidden" in chainLower ||
+        "api key not valid" in chainLower ||
+        "api_key_invalid" in chainLower ||
+        "invalid api key" in chainLower ||
+        "service_disabled" in chainLower ||
+        "has not been used in project" in chainLower
+    ) {
+        return true
+    }
+    if (
+        causes.any {
+            it::class.java.simpleName in setOf(
+                "InvalidAPIKeyException",
+                "PromptBlockedException",
+                "ContentBlockedException",
+                "UnsupportedUserLocationException",
+                "InvalidStateException",
+            )
+        }
+    ) {
+        return true
+    }
+    return isOfflineNetworkError(causes, chainLower)
+}
+
+internal fun isTransientAiFailure(e: Exception): Boolean {
+    if (isNonTransientAiFailure(e)) return false
+    val causes = collectAiErrorCauses(e)
+    val chainLower = collectAiErrorChainText(e)
+    if (
+        causes.any {
+            it is TimeoutCancellationException ||
+                it is RequestTimeoutException ||
+                it is QuotaExceededException ||
+                it is SocketTimeoutException ||
+                "Timeout" in it::class.java.simpleName
+        }
+    ) {
+        return true
+    }
+    val restCause = causes.filterIsInstance<GeminiRestException>().firstOrNull()
+    if (restCause != null) {
+        return restCause.statusCode in setOf(404, 429, 500, 502, 503, 504) ||
+            TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in restCause.message.lowercase() }
+    }
+    if (causes.any { it is ServerException }) {
+        return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(chainLower) ||
+            TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in chainLower }
+    }
+    return causes.any {
+        it is UnknownException ||
+            it is EOFException ||
+            it is InterruptedIOException ||
+            it is SocketException ||
+            "Serialization" in it::class.java.simpleName ||
+            it::class.java.simpleName == "UnknownException"
+    } || "something unexpected happened" in chainLower
+}
+
+internal fun mapAiErrorMessage(
+    e: Exception,
+    engineMode: AiEngineMode = AiEngineMode.FIREBASE_AI_LOGIC,
+): String {
+    val causes = collectAiErrorCauses(e)
+    val chainLower = collectAiErrorChainText(e)
+    val restCause = causes.filterIsInstance<GeminiRestException>().firstOrNull()
+    if (restCause != null) {
+        return when (restCause.statusCode) {
+            400, 401, 403 ->
+                "আপনার দেওয়া Gemini API Key সঠিক নয় বা অনুমতি নেই (${restCause.statusCode})। সেটিংস থেকে Key যাচাই করে আবার চেষ্টা করুন।"
+            404 ->
+                "এই API Key-তে নির্বাচিত Gemini মডেলটি পাওয়া যায়নি (404)। অন্য মডেল বেছে আবার চেষ্টা করুন।"
+            429 ->
+                "API Key-এর অনুরোধের সীমা অতিক্রম করেছে (429)। কিছুক্ষণ পর আবার চেষ্টা করুন।"
+            500, 502, 503, 504 ->
+                "এই মুহূর্তে Gemini সার্ভারে অতিরিক্ত চাপ (${restCause.statusCode}) রয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।"
+            else -> restCause.message.ifBlank { "Gemini REST অনুরোধে ত্রুটি (${restCause.statusCode})।" }
+        }
+    }
+
+    if (isAppCheckFailureText(chainLower) || "not registered" in chainLower) {
+        return if (engineMode == AiEngineMode.FIREBASE_AI_LOGIC) {
+            "Firebase App Check যাচাই সম্পন্ন হয়নি। উপরের 'AI মোড' চিপ থেকে 'নিজস্ব API Key' ব্যবহার করুন অথবা 'AI ও অফলাইন মোড' স্ক্রিনে App Check ডায়াগনস্টিকস দেখুন।"
+        } else {
+            "API Key যাচাই ব্যর্থ হয়েছে। সেটিংস থেকে আপনার Gemini API Key পরীক্ষা করুন।"
+        }
+    }
+
+    if (
+        NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(chainLower) ||
+        "permission_denied" in chainLower ||
+        "permission denied" in chainLower ||
+        "unauthorized" in chainLower ||
+        "forbidden" in chainLower ||
+        "service_disabled" in chainLower ||
+        "has not been used in project" in chainLower ||
+        "api key not valid" in chainLower ||
+        "api_key_invalid" in chainLower ||
+        "invalid api key" in chainLower ||
+        causes.any { it::class.java.simpleName == "InvalidAPIKeyException" }
+    ) {
+        return if (engineMode == AiEngineMode.FIREBASE_AI_LOGIC) {
+            "Firebase AI অনুমতি যাচাই সম্পন্ন হয়নি (403/400)। 'AI ও অফলাইন মোড' স্ক্রিনে App Check ডায়াগনস্টিকস দেখুন অথবা উপরের 'AI মোড' থেকে 'নিজস্ব API Key' দিয়ে চালান।"
+        } else {
+            "আপনার দেওয়া Gemini API Key সঠিক নয় বা অনুমতি নেই। সেটিংস থেকে Key যাচাই করে আবার চেষ্টা করুন।"
+        }
+    }
+
+    if (
+        causes.any {
+            it is TimeoutCancellationException ||
+                it is RequestTimeoutException ||
+                it is SocketTimeoutException ||
+                "Timeout" in it::class.java.simpleName
+        } ||
+        "timed out" in chainLower ||
+        "timeout" in chainLower ||
+        "deadline exceeded" in chainLower
+    ) {
+        return "AI অনুরোধের সময়সীমা শেষ হয়েছে। ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন অথবা 'AI মোড' থেকে '3.5 Lite' বেছে নিন।"
+    }
+
+    if (
+        causes.any { it is QuotaExceededException } ||
+        "429" in chainLower ||
+        "quota" in chainLower ||
+        "resource_exhausted" in chainLower ||
+        "resource exhausted" in chainLower ||
+        "rate limit" in chainLower ||
+        "too many requests" in chainLower
+    ) {
+        return "অনুরোধের সীমা অতিক্রম করেছে (429)। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।"
+    }
+
+    if (
+        "503" in chainLower ||
+        "502" in chainLower ||
+        "504" in chainLower ||
+        "500" in chainLower ||
+        "overloaded" in chainLower ||
+        "high demand" in chainLower ||
+        "unavailable" in chainLower ||
+        causes.any { it is ServerException }
+    ) {
+        return "এই মুহূর্তে Gemini সার্ভারে অতিরিক্ত চাপ রয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন অথবা 'AI মোড' থেকে অন্য মডেল বেছে নিন।"
+    }
+
+    if (
+        isOfflineNetworkError(causes, chainLower) ||
+        causes.any {
+            it is ConnectException ||
+                it is SSLException ||
+                it is EOFException ||
+                it is SocketException ||
+                it is IOException
+        } ||
+        "failed to connect" in chainLower ||
+        "connection reset" in chainLower ||
+        "sslhandshake" in chainLower
+    ) {
+        return "নেটওয়ার্ক সংযোগ পাওয়া যায়নি বা সংযোগ বিচ্ছিন্ন হয়েছে। ইন্টারনেট চালু আছে কিনা পরীক্ষা করে আবার চেষ্টা করুন।"
+    }
+
+    if (
+        causes.any {
+            it::class.java.simpleName in setOf("PromptBlockedException", "ContentBlockedException")
+        }
+    ) {
+        return "নিরাপত্তা নীতির কারণে এই অনুরোধের উত্তর তৈরি করা যায়নি। নির্দেশনা সামান্য বদলে আবার চেষ্টা করুন।"
+    }
+
+    if (
+        causes.any {
+            it is JSONException ||
+                it::class.java.simpleName in setOf("ResponseStoppedException", "SerializationException") ||
+                "Serialization" in it::class.java.simpleName
+        }
+    ) {
+        return "AI উত্তর অসম্পূর্ণ বা অপ্রত্যাশিত ফরম্যাটে এসেছে। 'আবার চেষ্টা' চাপুন অথবা 'AI মোড' থেকে '3.5 Lite' বেছে নিন।"
+    }
+
+    if (
+        causes.any { it is UnknownException || it::class.java.simpleName == "UnknownException" } ||
+        "something unexpected happened" in chainLower
+    ) {
+        return if (engineMode == AiEngineMode.FIREBASE_AI_LOGIC) {
+            "Firebase AI সংযোগে অপ্রত্যাশিত ত্রুটি হয়েছে। ইন্টারনেট ও App Check ডায়াগনস্টিকস পরীক্ষা করে আবার চেষ্টা করুন অথবা 'AI মোড' থেকে 'নিজস্ব API Key' ব্যবহার করুন।"
+        } else {
+            "AI অনুরোধ প্রক্রিয়ায় অপ্রত্যাশিত ত্রুটি হয়েছে। ইন্টারনেট ও API Key পরীক্ষা করে আবার চেষ্টা করুন।"
+        }
+    }
+
+    val msg = e.message.orEmpty().trim()
+    return if (msg.any { it in '\u0980'..'\u09FF' }) {
+        msg
+    } else {
+        "AI অনুরোধ প্রক্রিয়ায় ত্রুটি হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।"
+    }
+}
 
 class StudyHubAiRepository(
     private val cacheStore: AiResponseCacheStore,
@@ -192,44 +448,6 @@ class StudyHubAiRepository(
         }
     }
 
-    private class GeminiRestException(
-        val statusCode: Int,
-        override val message: String,
-    ) : Exception(message)
-
-    private fun collectErrorChainText(e: Throwable): String =
-        generateSequence(e) { it.cause }
-            .take(6)
-            .joinToString(" | ") { "${it::class.java.simpleName}: ${it.message.orEmpty()}" }
-            .lowercase()
-
-    private fun isAppCheckFailureText(chainLower: String): Boolean =
-        "app check" in chainLower ||
-            "appcheck" in chainLower ||
-            "app attestation" in chainLower ||
-            "firebaseappcheck" in chainLower ||
-            "attestation" in chainLower
-
-    private fun isTransientAiFailure(e: Exception): Boolean {
-        val chainLower = collectErrorChainText(e)
-        if (isAppCheckFailureText(chainLower) || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(chainLower)) {
-            return false
-        }
-        if (e is RequestTimeoutException || e is QuotaExceededException || e is SocketTimeoutException) {
-            return true
-        }
-        if (e is GeminiRestException) {
-            if (e.statusCode in setOf(400, 401, 403)) return false
-            return e.statusCode in setOf(404, 429, 500, 502, 503, 504) ||
-                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in e.message.lowercase() }
-        }
-        if (e is ServerException) {
-            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(chainLower) ||
-                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in chainLower }
-        }
-        return false
-    }
-
     private suspend fun <T> runWithFallback(
         primarySpec: AiModelSpec,
         fallbackSpec: AiModelSpec,
@@ -247,7 +465,7 @@ class StudyHubAiRepository(
             throw e
         } catch (e: Exception) {
             if (!isTransientAiFailure(e)) throw e
-            Log.w(TAG, "Primary model (${primarySpec.modelId}) hit transient error; falling back to ${fallbackSpec.modelId}", e)
+            Log.w(TAG, "Primary model (${primarySpec.modelId}) hit transient error (${collectAiErrorChainText(e)}); falling back to ${fallbackSpec.modelId}", e)
         }
         val res = withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
         return res to fallbackSpec.modelId
@@ -255,13 +473,30 @@ class StudyHubAiRepository(
 
     private suspend fun streamText(model: GenerativeModel, prompt: String): String {
         val sb = StringBuilder()
-        model.generateContentStream(prompt).collect { chunk ->
-            val delta = chunk.text
-            if (!delta.isNullOrEmpty()) {
-                sb.append(delta)
+        try {
+            model.generateContentStream(prompt).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) {
+                    sb.append(delta)
+                }
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (isNonTransientAiFailure(e)) throw e
+            Log.w(TAG, "Streaming failed (${collectAiErrorChainText(e)}); attempting unary generateContent fallback", e)
+            val unaryText = model.generateContent(prompt).text.orEmpty().trim()
+            if (unaryText.isNotEmpty()) {
+                return unaryText
+            }
+            throw e
         }
-        return sb.toString().trim()
+        val streamed = sb.toString().trim()
+        if (streamed.isNotEmpty()) {
+            return streamed
+        }
+        Log.w(TAG, "Streaming returned empty text; attempting unary generateContent fallback")
+        return model.generateContent(prompt).text.orEmpty().trim()
     }
 
     private fun structuredModelPair(
@@ -349,7 +584,11 @@ class StudyHubAiRepository(
                 streamText(model, prompt)
             }.first
         }
-        return unwrapJsonFence(raw)
+        val cleaned = unwrapJsonFence(raw)
+        if (cleaned.isBlank()) {
+            throw IllegalStateException("AI থেকে খালি তথ্য পাওয়া গেছে।")
+        }
+        return cleaned
     }
 
     private fun unwrapJsonFence(raw: String): String {
@@ -498,46 +737,7 @@ class StudyHubAiRepository(
     private fun mapUserErrorMessage(
         e: Exception,
         runtimeConfig: AiRuntimeConfig = AiRuntimeConfig(),
-    ): String {
-        if (e is TimeoutCancellationException || e is RequestTimeoutException || e is SocketTimeoutException) {
-            return "AI অনুরোধের সময়সীমা শেষ হয়েছে। ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।"
-        }
-        if (e is QuotaExceededException) {
-            return "অনুরোধের সীমা অতিক্রম করেছে (429)। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।"
-        }
-        if (e is GeminiRestException) {
-            return when (e.statusCode) {
-                400, 401, 403 ->
-                    "আপনার দেওয়া Gemini API Key সঠিক নয় বা অনুমতি নেই (${e.statusCode})। সেটিংস থেকে Key যাচাই করে আবার চেষ্টা করুন।"
-                404 ->
-                    "এই API Key-তে নির্বাচিত Gemini মডেলটি পাওয়া যায়নি (404)। অনুগ্রহ করে পরে আবার চেষ্টা করুন।"
-                429 ->
-                    "API Key-এর অনুরোধের সীমা অতিক্রম করেছে (429)। কিছুক্ষণ পর আবার চেষ্টা করুন।"
-                500, 502, 503, 504 ->
-                    "এই মুহূর্তে Gemini সার্ভারে অতিরিক্ত চাপ (${e.statusCode}) রয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।"
-                else -> e.message.ifBlank { "Gemini REST অনুরোধে ত্রুটি (${e.statusCode})।" }
-            }
-        }
-        if (e is IOException) {
-            return "নেটওয়ার্ক সংযোগ পাওয়া যায়নি। ইন্টারনেট চালু আছে কিনা পরীক্ষা করুন।"
-        }
-        val msg = e.message.orEmpty()
-        val chainLower = collectErrorChainText(e)
-        return when {
-            isAppCheckFailureText(chainLower) || "403" in chainLower || "permission_denied" in chainLower ->
-                if (runtimeConfig.engineMode == AiEngineMode.FIREBASE_AI_LOGIC) {
-                    "Firebase App Check যাচাই সম্পন্ন হয়নি (403)। 'AI ও অফলাইন মোড' স্ক্রিনে গিয়ে App Check ডায়াগনস্টিকস দেখুন অথবা নিজস্ব Gemini API Key দিয়ে সরাসরি চালান।"
-                } else {
-                    "API Key অনুমতি যাচাই হয়নি (403)। অনুগ্রহ করে Key পরীক্ষা করুন।"
-                }
-            "503" in chainLower || "overloaded" in chainLower || "high demand" in chainLower ->
-                "এই মুহূর্তে Gemini সার্ভারে অতিরিক্ত চাপ (503) রয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।"
-            "429" in chainLower || "quota" in chainLower ->
-                "অনুরোধের সীমা অতিক্রম করেছে (429)। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।"
-            msg.isNotBlank() -> msg
-            else -> "AI অনুরোধ প্রক্রিয়ায় ত্রুটি হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।"
-        }
-    }
+    ): String = mapAiErrorMessage(e, runtimeConfig.engineMode)
 
     fun countCacheForUser(uidScope: String): Int = cacheStore.countEntriesForScope(uidScope)
 
@@ -840,7 +1040,7 @@ $existingBlock
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Chapter topic audit failed", e)
+            Log.e(TAG, "Chapter topic audit failed: ${collectAiErrorChainText(e)}", e)
             throw IllegalStateException(mapUserErrorMessage(e, runtimeConfig), e)
         }
     }
@@ -1462,6 +1662,135 @@ $instructionBlock
         cacheStore.removeKey(key)
     }
 
+    fun loadRevisionRecords(uidScope: String): Map<Long, ChapterRevisionRecord> {
+        val root = cacheStore.getPersistentJsonObject("${uidScope}:revision_records")
+            ?: return emptyMap()
+        val arr = root.optJSONArray("records") ?: return emptyMap()
+        val out = LinkedHashMap<Long, ChapterRevisionRecord>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val chId = obj.optLong("chapterId", -1L)
+            if (chId <= 0L) continue
+            out[chId] = ChapterRevisionRecord(
+                chapterId = chId,
+                revisionCount = maxOf(0, obj.optInt("revisionCount", 0)),
+                lastRevisedAtMs = maxOf(0L, obj.optLong("lastRevisedAtMs", 0L)),
+                confidence = RevisionConfidence.fromLevel(obj.optInt("confidenceLevel", 2)),
+            )
+        }
+        return out
+    }
+
+    fun saveRevisionRecords(uidScope: String, records: Map<Long, ChapterRevisionRecord>) {
+        val arr = JSONArray()
+        records.values.forEach { rec ->
+            arr.put(
+                JSONObject()
+                    .put("chapterId", rec.chapterId)
+                    .put("revisionCount", rec.revisionCount)
+                    .put("lastRevisedAtMs", rec.lastRevisedAtMs)
+                    .put("confidenceLevel", rec.confidence.level)
+            )
+        }
+        cacheStore.putPersistentJsonObject(
+            "${uidScope}:revision_records",
+            JSONObject().put("records", arr),
+        )
+    }
+
+    suspend fun generateRevisionGuide(
+        uidScope: String,
+        scopeMode: RevisionScopeMode,
+        scopeTitleBn: String,
+        contextSummaryBn: String,
+        studentHint: String = "",
+        forceRefresh: Boolean = false,
+        runtimeConfig: AiRuntimeConfig = AiRuntimeConfig(),
+    ): RevisionAiGuideResult {
+        val cleanHint = studentHint.trim()
+        val cacheInput = "${runtimeConfig.modelSelection.name}|${scopeMode.name}|$scopeTitleBn|$contextSummaryBn|$cleanHint"
+        val cacheKey = "${uidScope}:revguide:${cacheStore.stableHash(cacheInput)}"
+        if (!forceRefresh) {
+            cacheStore.getCachedJsonObject(cacheKey)?.let { cachedObj ->
+                val parsed = parseRevisionAiGuideJson(
+                    obj = cachedObj,
+                    scopeMode = scopeMode,
+                    scopeTitleBn = scopeTitleBn,
+                )
+                if (parsed.keyTakeaways.isNotEmpty() || parsed.selfCheckPrompts.isNotEmpty()) {
+                    return parsed
+                }
+            }
+        }
+
+        val dualSchema = DualSchema.Obj(
+            properties = mapOf(
+                "headlineBn" to DualSchema.Str("Concise Bengali title for this revision plan/sheet"),
+                "priorityFocusBn" to DualSchema.Str("2 sentences in Bengali explaining what needs immediate revision focus and why"),
+                "keyTakeaways" to DualSchema.Arr(
+                    items = DualSchema.Str("Concise high-yield Bengali revision point, rule, or formula"),
+                    description = "4 to 6 high-yield revision points in Bengali",
+                ),
+                "selfCheckPrompts" to DualSchema.Arr(
+                    items = DualSchema.Obj(
+                        properties = mapOf(
+                            "questionBn" to DualSchema.Str("Short Bengali active-recall revision question"),
+                            "answerBn" to DualSchema.Str("Concise 1-2 sentence Bengali answer"),
+                        )
+                    ),
+                    description = "3 to 4 rapid active-recall self-check Q&A items",
+                ),
+                "examTrapTipBn" to DualSchema.Str("1-2 sentences warning about common HSC board exam mistakes in this scope"),
+            )
+        )
+
+        val scopeInstruction = if (scopeMode == RevisionScopeMode.CHAPTER_WISE) {
+            "এটি একটি নির্দিষ্ট অধ্যায়ের র‍্যাপিড রিভিশন শিট। অধ্যায়ের মূল ধারণা, সূত্র/নীতি, টপিক এবং শিক্ষার্থীর নোট/দুর্বল প্রশ্ন অনুযায়ী দ্রুত রিভিশন কৌশল দিন।"
+        } else {
+            "এটি একটি সম্পূর্ণ বই/বিষয়ভিত্তিক রিভিশন গাইড। পুরো বইয়ের কোন অধ্যায়গুলো আগে রিভিশন দেওয়া উচিত, বোর্ড ফোকাস ও দুর্বল অংশ সামলানোর ধাপ এবং বই-ব্যাপী সংক্ষিপ্ত সারাংশ দিন।"
+        }
+        val hintLine = if (cleanHint.isNotBlank()) "শিক্ষার্থীর বিশেষ অনুরোধ: $cleanHint" else ""
+
+        val prompt = """
+আপনি বাংলাদেশের HSC ব্যবসায় শিক্ষা শিক্ষার্থীদের স্মার্ট রিভিশন সহকারী।
+রিভিশন ধরন: ${scopeMode.labelBn}
+পরিধি: $scopeTitleBn
+$scopeInstruction
+$hintLine
+
+বর্তমান অবস্থা ও উপাত্ত:
+$contextSummaryBn
+
+সতর্কতা: সম্পূর্ণ প্রাকৃতিক বাংলায় সংক্ষিপ্ত ও পরীক্ষার উপযোগী উত্তর দিন। কোনো ভুয়া বা অনুমাননির্ভর বোর্ড সার্কুলার বা সাল উল্লেখ করবেন না।
+""".trim()
+
+        return try {
+            val rawJson = executeStructuredJsonInference(
+                runtimeConfig = runtimeConfig,
+                taskTier = AiTaskTier.BALANCED,
+                prompt = prompt,
+                dualSchema = dualSchema,
+                maxTokens = 6144,
+            )
+            val root = JSONObject(rawJson)
+            val result = parseRevisionAiGuideJson(
+                obj = root,
+                scopeMode = scopeMode,
+                scopeTitleBn = scopeTitleBn,
+            )
+            if (result.keyTakeaways.isEmpty() && result.selfCheckPrompts.isEmpty()) {
+                throw IllegalStateException("AI রিভিশন গাইড তৈরি করা যায়নি।")
+            }
+            cacheStore.putCachedJsonObject(cacheKey, root)
+            result
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Revision guide failed: ${collectAiErrorChainText(e)}", e)
+            throw IllegalStateException(mapUserErrorMessage(e, runtimeConfig), e)
+        }
+    }
+
     private fun parseDailyPlanJson(
         obj: JSONObject,
         dateKey: String,
@@ -1758,5 +2087,55 @@ internal fun parseChapterTopicAuditJson(
         overallSummaryBn = summary,
         existingReviews = reviews,
         missingTopics = missingList,
+    )
+}
+
+internal fun parseRevisionAiGuideJson(
+    obj: JSONObject,
+    scopeMode: RevisionScopeMode,
+    scopeTitleBn: String,
+): RevisionAiGuideResult {
+    val takeaways = buildList {
+        val arr = obj.optJSONArray("keyTakeaways")
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val text = arr.optString(i).trim()
+                if (text.isNotEmpty()) add(text)
+            }
+        }
+    }
+    val prompts = buildList {
+        val arr = obj.optJSONArray("selfCheckPrompts")
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val q = item.optString("questionBn").trim()
+                val a = item.optString("answerBn").trim()
+                if (q.isNotEmpty() && a.isNotEmpty()) {
+                    add(RevisionRecallItem(questionBn = q, answerBn = a))
+                }
+            }
+        }
+    }
+    val headline = obj.optString("headlineBn").trim().ifBlank {
+        if (scopeMode == RevisionScopeMode.CHAPTER_WISE) {
+            "$scopeTitleBn — দ্রুত রিভিশন শিট"
+        } else {
+            "$scopeTitleBn — বই-ভিত্তিক রিভিশন পরিকল্পনা"
+        }
+    }
+    val focus = obj.optString("priorityFocusBn").trim().ifBlank {
+        "গুরুত্বপূর্ণ টপিক, দুর্বল প্রশ্ন এবং সংরক্ষিত নোটগুলো একনজরে রিভিশন করুন।"
+    }
+    val trap = obj.optString("examTrapTipBn").trim()
+
+    return RevisionAiGuideResult(
+        scopeMode = scopeMode,
+        scopeTitleBn = scopeTitleBn,
+        headlineBn = headline,
+        priorityFocusBn = focus,
+        keyTakeaways = takeaways,
+        selfCheckPrompts = prompts,
+        examTrapTipBn = trap,
     )
 }
