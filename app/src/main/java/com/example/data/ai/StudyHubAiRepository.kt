@@ -2,17 +2,20 @@ package com.example.data.ai
 
 import android.util.Log
 import com.example.data.local.AiResponseCacheStore
+import com.example.data.local.SyllabusTopicEntity
 import com.example.domain.AiDailyTargetPlan
 import com.example.domain.AiEngineMode
 import com.example.domain.AiModelSelection
 import com.example.domain.AiPlannedChapterItem
 import com.example.domain.AiTaskTier
 import com.example.domain.ChapterDraftItem
+import com.example.domain.ChapterTopicAuditResult
 import com.example.domain.DailyPlannerChatMessage
 import com.example.domain.FlashcardDraftItem
 import com.example.domain.PracticeQuestionDraftItem
 import com.example.domain.QuestionType
 import com.example.domain.SyllabusDraftItem
+import com.example.domain.TopicRecheckItem
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -99,6 +102,10 @@ class StudyHubAiRepository(
 ) {
     private val textModelCache = ConcurrentHashMap<String, GenerativeModel>()
 
+    fun clearModelCache() {
+        textModelCache.clear()
+    }
+
     private fun getOrCreateTextModel(
         spec: AiModelSpec,
         systemInstructionText: String?,
@@ -137,6 +144,15 @@ class StudyHubAiRepository(
                 if (description != null) Schema.integer(description = description) else Schema.integer()
 
             override fun toRestJson(): JSONObject = JSONObject().put("type", "INTEGER").apply {
+                if (!description.isNullOrBlank()) put("description", description)
+            }
+        }
+
+        data class Bool(val description: String? = null) : DualSchema {
+            override fun toFirebaseSchema(): Schema =
+                if (description != null) Schema.boolean(description = description) else Schema.boolean()
+
+            override fun toRestJson(): JSONObject = JSONObject().put("type", "BOOLEAN").apply {
                 if (!description.isNullOrBlank()) put("description", description)
             }
         }
@@ -181,7 +197,24 @@ class StudyHubAiRepository(
         override val message: String,
     ) : Exception(message)
 
+    private fun collectErrorChainText(e: Throwable): String =
+        generateSequence(e) { it.cause }
+            .take(6)
+            .joinToString(" | ") { "${it::class.java.simpleName}: ${it.message.orEmpty()}" }
+            .lowercase()
+
+    private fun isAppCheckFailureText(chainLower: String): Boolean =
+        "app check" in chainLower ||
+            "appcheck" in chainLower ||
+            "app attestation" in chainLower ||
+            "firebaseappcheck" in chainLower ||
+            "attestation" in chainLower
+
     private fun isTransientAiFailure(e: Exception): Boolean {
+        val chainLower = collectErrorChainText(e)
+        if (isAppCheckFailureText(chainLower) || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(chainLower)) {
+            return false
+        }
         if (e is RequestTimeoutException || e is QuotaExceededException || e is SocketTimeoutException) {
             return true
         }
@@ -191,12 +224,8 @@ class StudyHubAiRepository(
                 TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in e.message.lowercase() }
         }
         if (e is ServerException) {
-            val message = e.message.orEmpty().lowercase()
-            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
-                return false
-            }
-            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
-                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
+            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(chainLower) ||
+                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in chainLower }
         }
         return false
     }
@@ -493,17 +522,17 @@ class StudyHubAiRepository(
             return "নেটওয়ার্ক সংযোগ পাওয়া যায়নি। ইন্টারনেট চালু আছে কিনা পরীক্ষা করুন।"
         }
         val msg = e.message.orEmpty()
-        val lower = msg.lowercase()
+        val chainLower = collectErrorChainText(e)
         return when {
-            "app check" in lower || "403" in lower ->
+            isAppCheckFailureText(chainLower) || "403" in chainLower || "permission_denied" in chainLower ->
                 if (runtimeConfig.engineMode == AiEngineMode.FIREBASE_AI_LOGIC) {
-                    "Firebase App Check যাচাই সম্পন্ন হয়নি (403)। চাইলে 'AI ও অফলাইন মোড' থেকে নিজস্ব Gemini API Key দিয়েও চালাতে পারবেন।"
+                    "Firebase App Check যাচাই সম্পন্ন হয়নি (403)। 'AI ও অফলাইন মোড' স্ক্রিনে গিয়ে App Check ডায়াগনস্টিকস দেখুন অথবা নিজস্ব Gemini API Key দিয়ে সরাসরি চালান।"
                 } else {
                     "API Key অনুমতি যাচাই হয়নি (403)। অনুগ্রহ করে Key পরীক্ষা করুন।"
                 }
-            "503" in lower || "overloaded" in lower || "high demand" in lower ->
+            "503" in chainLower || "overloaded" in chainLower || "high demand" in chainLower ->
                 "এই মুহূর্তে Gemini সার্ভারে অতিরিক্ত চাপ (503) রয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।"
-            "429" in lower || "quota" in lower ->
+            "429" in chainLower || "quota" in chainLower ->
                 "অনুরোধের সীমা অতিক্রম করেছে (429)। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।"
             msg.isNotBlank() -> msg
             else -> "AI অনুরোধ প্রক্রিয়ায় ত্রুটি হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।"
@@ -695,6 +724,123 @@ IMPORTANT: Never invent fake official NCTB circular numbers or claim guaranteed 
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Syllabus draft failed", e)
+            throw IllegalStateException(mapUserErrorMessage(e, runtimeConfig), e)
+        }
+    }
+
+    suspend fun auditAndSuggestChapterTopics(
+        uidScope: String,
+        chapterId: Long,
+        subjectName: String,
+        paperLabel: String,
+        chapterNumber: Int,
+        chapterTitle: String,
+        chapterSummary: String,
+        existingTopics: List<SyllabusTopicEntity>,
+        hint: String = "",
+        forceRefresh: Boolean = false,
+        runtimeConfig: AiRuntimeConfig = AiRuntimeConfig(),
+    ): ChapterTopicAuditResult {
+        val cleanHint = hint.trim()
+        val topicsSignature = existingTopics.joinToString("|") {
+            "${it.id}:${it.titleBn.trim()}:${it.subtopicsText.trim()}"
+        }
+        val cacheInput = "${runtimeConfig.modelSelection.name}|$chapterId|$subjectName|$paperLabel|$chapterNumber|$chapterTitle|$topicsSignature|$cleanHint"
+        val cacheKey = "${uidScope}:topicaudit:${cacheStore.stableHash(cacheInput)}"
+        if (!forceRefresh) {
+            cacheStore.getCachedJsonObject(cacheKey)?.let { cachedObj ->
+                val parsed = parseChapterTopicAuditJson(
+                    obj = cachedObj,
+                    chapterId = chapterId,
+                    existingTopics = existingTopics,
+                )
+                if (parsed.existingReviews.isNotEmpty() || parsed.missingTopics.isNotEmpty()) {
+                    return parsed
+                }
+            }
+        }
+
+        val dualSchema = DualSchema.Obj(
+            properties = mapOf(
+                "overallSummaryBn" to DualSchema.Str(
+                    "Concise 1-2 sentence Bengali summary evaluating existing topic coverage and missing topics."
+                ),
+                "existingReviews" to DualSchema.Arr(
+                    items = DualSchema.Obj(
+                        properties = mapOf(
+                            "topicId" to DualSchema.IntNum("Exact numeric topicId from the provided list"),
+                            "isComplete" to DualSchema.Bool("true if topic title and subtopics are already clear and complete for HSC, false if improvements or subtopics are needed"),
+                            "statusLabelBn" to DualSchema.Str("Short Bengali status badge: 'সঠিক ও সম্পূর্ণ' or 'উন্নত করা যায়'"),
+                            "feedbackBn" to DualSchema.Str("Short 1-sentence Bengali feedback explaining completeness or what is missing"),
+                            "suggestedSubtopicsText" to DualSchema.Str("Complete improved comma-separated Bengali subtopics if improvements are needed, or empty string if already complete"),
+                        )
+                    ),
+                    description = "Review for every provided existing topic",
+                ),
+                "missingTopics" to DualSchema.Arr(
+                    items = DualSchema.Obj(
+                        properties = mapOf(
+                            "titleBn" to DualSchema.Str("Concise Bengali title of an important missing HSC topic for this chapter"),
+                            "subtopicsText" to DualSchema.Str("Comma-separated key Bengali subtopics"),
+                            "rationaleBn" to DualSchema.Str("Short 1-sentence Bengali explanation of why this topic is needed for HSC"),
+                        )
+                    ),
+                    description = "Additional important HSC topics missing from the chapter (0 to 5 items)",
+                ),
+            )
+        )
+
+        val existingBlock = if (existingTopics.isEmpty()) {
+            "বর্তমানে এই অধ্যায়ে কোনো টপিক যোগ করা নেই। HSC বোর্ড ও পাঠ্যবইয়ের আলোকে এই অধ্যায়ের জন্য ৪-৬টি গুরুত্বপূর্ণ মৌলিক টপিক এবং উপ-টপিক প্রস্তাব করুন।"
+        } else {
+            existingTopics.joinToString("\n") { t ->
+                val subs = t.subtopicsText.trim().ifBlank { "কোনো উপ-টপিক লেখা নেই" }
+                "- topicId=${t.id} | শিরোনাম: ${t.titleBn} | বর্তমান উপ-টপিক: $subs"
+            }
+        }
+        val hintLine = if (cleanHint.isNotBlank()) "শিক্ষার্থীর বিশেষ নির্দেশনা/ফোকাস: $cleanHint" else ""
+
+        val prompt = """
+আপনি বাংলাদেশের HSC (ব্যবসায় শিক্ষা / একাদশ-দ্বাদশ শ্রেণি) সিলেবাস ও অধ্যায়-টপিক অডিট সহকারী।
+বিষয়: $subjectName ($paperLabel)
+অধ্যায় ${chapterNumber}: $chapterTitle
+${if (chapterSummary.isNotBlank()) "অধ্যায়ের বিবরণ: $chapterSummary" else ""}
+$hintLine
+
+অধ্যায়ে বর্তমানে সংরক্ষিত টপিকসমূহ:
+$existingBlock
+
+কাজ:
+১. `existingReviews`: উপরের প্রতিটি `topicId` রিচেক করুন। টপিকের শিরোনাম ও উপ-টপিক HSC পরীক্ষার জন্য যথেষ্ট কিনা যাচাই করুন। উপ-টপিক খালি বা অসম্পূর্ণ হলে `isComplete = false` দিয়ে স্পষ্ট `feedbackBn` ও সমৃদ্ধ `suggestedSubtopicsText` (কমা-বিচ্ছিন্ন বাংলা উপ-টপিক) দিন। আর টপিক যথেষ্ট থাকলে `isComplete = true` ও `suggestedSubtopicsText = ""` দিন।
+২. `missingTopics`: এই অধ্যায়ে HSC পরীক্ষার জন্য অত্যন্ত গুরুত্বপূর্ণ কিন্তু উপরের তালিকায় অনুপস্থিত এমন ১ থেকে ৫টি প্রয়োজনীয় নতুন টপিক (`titleBn`, `subtopicsText`, `rationaleBn`) যোগ করার জন্য প্রস্তাব করুন। সব গুরুত্বপূর্ণ টপিক ইতিমধ্যে থাকলে খালি অ্যারে দিন।
+৩. `overallSummaryBn`-এ ১-২ বাক্যে অধ্যায়ের সামগ্রিক অবস্থান লিখুন।
+
+সতর্কতা: বিদ্যমান টপিকগুলোর হুবহু পুনরাবৃত্তি `missingTopics`-এ করবেন না এবং কোনো অনুমাননির্ভর ভুয়া NCTB সার্কুলার নম্বর লিখবেন না।
+""".trim()
+
+        return try {
+            val rawJson = executeStructuredJsonInference(
+                runtimeConfig = runtimeConfig,
+                taskTier = AiTaskTier.BALANCED,
+                prompt = prompt,
+                dualSchema = dualSchema,
+                maxTokens = 6144,
+            )
+            val root = JSONObject(rawJson)
+            val result = parseChapterTopicAuditJson(
+                obj = root,
+                chapterId = chapterId,
+                existingTopics = existingTopics,
+            )
+            if (result.existingReviews.isEmpty() && result.missingTopics.isEmpty()) {
+                throw IllegalStateException("টপিক রিচেক বা নতুন টপিক বিশ্লেষণ পাওয়া যায়নি।")
+            }
+            cacheStore.putCachedJsonObject(cacheKey, root)
+            result
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Chapter topic audit failed", e)
             throw IllegalStateException(mapUserErrorMessage(e, runtimeConfig), e)
         }
     }
@@ -1512,4 +1658,105 @@ $instructionBlock
         }
         return out
     }
+}
+
+internal fun parseChapterTopicAuditJson(
+    obj: JSONObject,
+    chapterId: Long,
+    existingTopics: List<SyllabusTopicEntity>,
+): ChapterTopicAuditResult {
+    val existingById = existingTopics.associateBy { it.id }
+    val normalizedExistingTitles = existingTopics.map {
+        it.titleBn.lowercase().replace("\\s+".toRegex(), " ").trim()
+    }.toMutableSet()
+
+    val rawReviews = obj.optJSONArray("existingReviews")
+    val parsedById = LinkedHashMap<Long, TopicRecheckItem>()
+    if (rawReviews != null) {
+        for (i in 0 until rawReviews.length()) {
+            val item = rawReviews.optJSONObject(i) ?: continue
+            val topicId = item.optLong("topicId", -1L)
+            val entity = existingById[topicId] ?: continue
+            val suggestedSubs = item.optString("suggestedSubtopicsText").trim()
+            val hasMeaningfulSuggestion = suggestedSubs.isNotBlank() &&
+                suggestedSubs.replace("\\s+".toRegex(), " ") !=
+                entity.subtopicsText.trim().replace("\\s+".toRegex(), " ")
+            val isComplete = item.optBoolean("isComplete", !hasMeaningfulSuggestion)
+            val statusLabel = item.optString("statusLabelBn").trim().ifBlank {
+                if (isComplete && !hasMeaningfulSuggestion) "সঠিক ও সম্পূর্ণ" else "উন্নত করা যায়"
+            }
+            val feedback = item.optString("feedbackBn").trim().ifBlank {
+                if (hasMeaningfulSuggestion) {
+                    "আরও স্পষ্টতার জন্য অতিরিক্ত উপ-টপিক যোগ করার পরামর্শ দেওয়া হলো।"
+                } else {
+                    "টপিকটি অধ্যায়ের মূল আলোচনার সাথে সামঞ্জস্যপূর্ণ।"
+                }
+            }
+            parsedById[topicId] = TopicRecheckItem(
+                topicId = topicId,
+                originalTitleBn = entity.titleBn,
+                isComplete = isComplete && !hasMeaningfulSuggestion,
+                statusLabelBn = statusLabel,
+                feedbackBn = feedback,
+                suggestedSubtopicsText = if (hasMeaningfulSuggestion) suggestedSubs else "",
+                applyUpdate = hasMeaningfulSuggestion,
+            )
+        }
+    }
+
+    val reviews = existingTopics.map { entity ->
+        parsedById[entity.id] ?: TopicRecheckItem(
+            topicId = entity.id,
+            originalTitleBn = entity.titleBn,
+            isComplete = entity.subtopicsText.isNotBlank(),
+            statusLabelBn = if (entity.subtopicsText.isNotBlank()) "যাচাইকৃত" else "উপ-টপিক খালি",
+            feedbackBn = if (entity.subtopicsText.isNotBlank()) {
+                "টপিকটি অধ্যায়ে অন্তর্ভুক্ত রয়েছে।"
+            } else {
+                "এই টপিকে মূল উপ-টপিক যোগ করলে পড়া সহজ হবে।"
+            },
+            suggestedSubtopicsText = "",
+            applyUpdate = false,
+        )
+    }
+
+    val rawMissing = obj.optJSONArray("missingTopics")
+    val missingList = mutableListOf<SyllabusDraftItem>()
+    if (rawMissing != null) {
+        for (i in 0 until rawMissing.length()) {
+            val item = rawMissing.optJSONObject(i) ?: continue
+            val title = item.optString("titleBn").trim()
+            if (title.isEmpty()) continue
+            val normalized = title.lowercase().replace("\\s+".toRegex(), " ").trim()
+            if (!normalizedExistingTitles.add(normalized)) continue
+            missingList.add(
+                SyllabusDraftItem(
+                    id = "audit_missing_${chapterId}_$i",
+                    titleBn = title,
+                    subtopicsText = item.optString("subtopicsText").trim(),
+                    isSelected = true,
+                    isFromAi = true,
+                    rationaleBn = item.optString("rationaleBn").trim(),
+                )
+            )
+        }
+    }
+
+    val summary = obj.optString("overallSummaryBn").trim().ifBlank {
+        when {
+            existingTopics.isEmpty() && missingList.isNotEmpty() ->
+                "এই অধ্যায়ে এখনো কোনো টপিক নেই—HSC প্রস্তুতির জন্য ${missingList.size}টি মূল টপিক প্রস্তাব করা হয়েছে।"
+            missingList.isNotEmpty() ->
+                "বিদ্যমান ${reviews.size}টি টপিক পর্যালোচনা করা হয়েছে এবং আরও ${missingList.size}টি প্রয়োজনীয় টপিক প্রস্তাব করা হয়েছে।"
+            else ->
+                "বিদ্যমান ${reviews.size}টি টপিক পর্যালোচনা সম্পন্ন হয়েছে।"
+        }
+    }
+
+    return ChapterTopicAuditResult(
+        chapterId = chapterId,
+        overallSummaryBn = summary,
+        existingReviews = reviews,
+        missingTopics = missingList,
+    )
 }

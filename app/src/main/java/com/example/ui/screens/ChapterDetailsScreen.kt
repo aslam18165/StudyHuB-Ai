@@ -70,6 +70,7 @@ import com.example.ui.StudyHubViewModel
 import com.example.ui.components.AuthErrorBanner
 import com.example.ui.components.BackNavigationButton
 import com.example.ui.components.ChapterPrioritySelectorRow
+import com.example.ui.components.ChapterTopicAiCard
 import com.example.ui.components.ChapterTopicModal
 import com.example.ui.components.ConfirmDestructiveDialog
 import com.example.ui.components.EmptyStateCard
@@ -125,6 +126,13 @@ fun ChapterDetailsScreen(
     val aiNoteState = remember(uiState.chapterAiDraftState, chapterId) {
         if (uiState.chapterAiDraftState.targetId == chapterId) {
             uiState.chapterAiDraftState.state
+        } else {
+            AiTaskState.Idle
+        }
+    }
+    val topicAuditState = remember(uiState.topicAuditState, chapterId) {
+        if (uiState.topicAuditState.targetId == chapterId) {
+            uiState.topicAuditState.state
         } else {
             AiTaskState.Idle
         }
@@ -338,6 +346,32 @@ fun ChapterDetailsScreen(
                     actionLabel = "+ টপিক যোগ",
                     onActionClick = { showTopicModal = true },
                     actionTestTag = "open_topic_modal_button",
+                )
+            }
+
+            item {
+                ChapterTopicAiCard(
+                    chapterId = chapterId,
+                    existingTopicCount = details.topics.size,
+                    aiModeStatus = uiState.aiModeStatus,
+                    auditState = topicAuditState,
+                    onSelectEngineMode = { viewModel.setAiEngineMode(it) },
+                    onSetOfflineMode = { viewModel.setOfflineMode(it) },
+                    onSelectModel = { viewModel.setAiModelSelection(it) },
+                    onRunTopicAudit = { hint, force ->
+                        viewModel.requestChapterTopicAudit(details, hint, force)
+                    },
+                    onToggleExistingReview = { topicId ->
+                        viewModel.toggleTopicAuditExistingSelection(chapterId, topicId)
+                    },
+                    onToggleMissingTopic = { draftId ->
+                        viewModel.toggleTopicAuditMissingSelection(chapterId, draftId)
+                    },
+                    onApproveAndSave = {
+                        viewModel.approveAndApplyTopicAudit(chapterId)
+                    },
+                    onClearAudit = { viewModel.clearTopicAudit() },
+                    onOpenAiSettings = onOpenAiSettings,
                 )
             }
 

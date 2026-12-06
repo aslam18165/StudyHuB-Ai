@@ -317,6 +317,24 @@ data class SyllabusDraftItem(
     val subtopicsText: String,
     val isSelected: Boolean = true,
     val isFromAi: Boolean = true,
+    val rationaleBn: String = "",
+)
+
+data class TopicRecheckItem(
+    val topicId: Long,
+    val originalTitleBn: String,
+    val isComplete: Boolean,
+    val statusLabelBn: String,
+    val feedbackBn: String,
+    val suggestedSubtopicsText: String,
+    val applyUpdate: Boolean,
+)
+
+data class ChapterTopicAuditResult(
+    val chapterId: Long,
+    val overallSummaryBn: String,
+    val existingReviews: List<TopicRecheckItem>,
+    val missingTopics: List<SyllabusDraftItem>,
 )
 
 data class ChapterDraftItem(

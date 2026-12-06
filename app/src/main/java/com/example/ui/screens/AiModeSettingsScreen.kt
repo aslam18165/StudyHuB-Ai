@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.BuildCircle
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.NetworkCheck
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
@@ -60,8 +62,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -89,11 +94,13 @@ fun AiModeSettingsScreen(
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val textMerge = LocalStudyTextMerge.current
     var showInfoDialog by remember { mutableStateOf(false) }
     var showTroubleshootingDialog by remember { mutableStateOf(false) }
     var apiKeyDraft by remember { mutableStateOf(uiState.preferences.customGeminiApiKey) }
     var showApiKey by remember { mutableStateOf(false) }
+    var copiedDebugToken by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.preferences.customGeminiApiKey) {
         if (apiKeyDraft.isBlank() && uiState.preferences.customGeminiApiKey.isNotBlank()) {
@@ -461,6 +468,92 @@ fun AiModeSettingsScreen(
                         if (uiState.aiPingState !is AiTaskState.Idle) {
                             TextButton(onClick = { viewModel.resetAiPingState() }) {
                                 Text("রিসেট")
+                            }
+                        }
+                    }
+
+                    val appCheckDiag = uiState.appCheckDiagnostic
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("app_check_diagnostics_panel"),
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(12.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.VerifiedUser,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = "Firebase App Check ডায়াগনস্টিকস",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                )
+                            }
+                            Text(
+                                text = "প্রোভাইডার: ${appCheckDiag.providerLabelBn}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (appCheckDiag.tokenCheckMessageBn.isNotBlank()) {
+                                Text(
+                                    text = appCheckDiag.tokenCheckMessageBn,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (appCheckDiag.tokenCheckSuccess == true) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.error
+                                    },
+                                )
+                            }
+                            if (appCheckDiag.isDebugBuild && !appCheckDiag.storedDebugSecret.isNullOrBlank()) {
+                                Text(
+                                    text = "ডিভাইস Debug Token: ${appCheckDiag.storedDebugSecret}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                OutlinedButton(
+                                    enabled = !uiState.isCheckingAppCheck,
+                                    onClick = { viewModel.probeAppCheckDiagnostics(forceRefresh = true) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("probe_app_check_button"),
+                                ) {
+                                    if (uiState.isCheckingAppCheck) {
+                                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                                        Spacer(Modifier.width(6.dp))
+                                    }
+                                    Text(if (uiState.isCheckingAppCheck) "যাচাই হচ্ছে..." else "App Check যাচাই")
+                                }
+                                if (appCheckDiag.isDebugBuild && !appCheckDiag.storedDebugSecret.isNullOrBlank()) {
+                                    TextButton(
+                                        onClick = {
+                                            clipboard.setText(AnnotatedString(appCheckDiag.storedDebugSecret))
+                                            copiedDebugToken = true
+                                        },
+                                        modifier = Modifier.minimumInteractiveComponentSize(),
+                                    ) {
+                                        Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(if (copiedDebugToken) "কপি হয়েছে" else "টোকেন কপি")
+                                    }
+                                }
                             }
                         }
                     }

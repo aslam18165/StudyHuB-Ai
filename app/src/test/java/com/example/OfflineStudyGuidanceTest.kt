@@ -2,6 +2,7 @@ package com.example
 
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.data.ai.parseChapterTopicAuditJson
 import com.example.data.ai.resolveModelRoute
 import com.example.data.local.BackupExportManager
 import com.example.data.local.BackupPreferencesSnapshot
@@ -33,6 +34,8 @@ import com.example.ui.theme.PaperSepiaLightScheme
 import com.example.ui.theme.StudyTextMergeConfig
 import com.example.ui.theme.presetColorScheme
 import com.google.firebase.ai.type.ThinkingLevel
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -632,5 +635,117 @@ class OfflineStudyGuidanceTest {
         )!!
         assertEquals(listOf(101L, 102L, 103L), resolvedExtended.recommendations.first().targetTopics.mapNotNull { it.topicId })
         assertFalse(resolvedExtended.isTodayTargetCompleted)
+    }
+
+    @Test
+    fun `parseChapterTopicAuditJson maps existing topic reviews and marks applyUpdate only when subtopics improve`() {
+        val t1 = SyllabusTopicEntity(11L, 5L, "জাবেদার ধারণা", "সাধারণ জাবেদা,  বিশেষ জাবেদা", orderIndex = 1)
+        val t2 = SyllabusTopicEntity(12L, 5L, "খতিয়ান", "", orderIndex = 2)
+        val json = JSONObject()
+            .put("overallSummaryBn", "একটি টপিকে উপ-টপিক যোগ করা প্রয়োজন।")
+            .put(
+                "existingReviews",
+                JSONArray()
+                    .put(
+                        JSONObject()
+                            .put("topicId", 11L)
+                            .put("isComplete", true)
+                            .put("statusLabelBn", "সঠিক ও সম্পূর্ণ")
+                            .put("feedbackBn", "টপিকটি যথেষ্ট।")
+                            .put("suggestedSubtopicsText", "সাধারণ জাবেদা, বিশেষ জাবেদা") // identical modulo whitespace
+                    )
+                    .put(
+                        JSONObject()
+                            .put("topicId", 12L)
+                            .put("isComplete", false)
+                            .put("statusLabelBn", "উন্নত করা যায়")
+                            .put("feedbackBn", "খতিয়ানের চলমান জের ও টি-ছক যোগ করুন।")
+                            .put("suggestedSubtopicsText", "টি-ছক, চলমান জের ছক, জের নির্ণয়")
+                    )
+            )
+            .put("missingTopics", JSONArray())
+
+        val result = parseChapterTopicAuditJson(
+            obj = json,
+            chapterId = 5L,
+            existingTopics = listOf(t1, t2),
+        )
+        assertEquals(2, result.existingReviews.size)
+        val r1 = result.existingReviews.first { it.topicId == 11L }
+        assertTrue(r1.isComplete)
+        assertFalse(r1.applyUpdate)
+        assertEquals("", r1.suggestedSubtopicsText)
+
+        val r2 = result.existingReviews.first { it.topicId == 12L }
+        assertFalse(r2.isComplete)
+        assertTrue(r2.applyUpdate)
+        assertEquals("টি-ছক, চলমান জের ছক, জের নির্ণয়", r2.suggestedSubtopicsText)
+    }
+
+    @Test
+    fun `parseChapterTopicAuditJson deduplicates missingTopics against existing topics and self duplicates`() {
+        val t1 = SyllabusTopicEntity(21L, 7L, "হিসাব সমীকরণ", "A = L + E", orderIndex = 1)
+        val json = JSONObject()
+            .put("overallSummaryBn", "")
+            .put("existingReviews", JSONArray())
+            .put(
+                "missingTopics",
+                JSONArray()
+                    .put(
+                        JSONObject()
+                            .put("titleBn", "  হিসাব   সমীকরণ ")
+                            .put("subtopicsText", "বর্ধিত রূপ")
+                            .put("rationaleBn", "ইতিমধ্যে আছে")
+                    )
+                    .put(
+                        JSONObject()
+                            .put("titleBn", "দুতরফা দাখিলা পদ্ধতি")
+                            .put("subtopicsText", "ডেবিট, ক্রেডিট")
+                            .put("rationaleBn", "বোর্ড পরীক্ষার জন্য মূল ভিত্তি")
+                    )
+                    .put(
+                        JSONObject()
+                            .put("titleBn", "দুতরফা   দাখিলা পদ্ধতি")
+                            .put("subtopicsText", "ডুপ্লিকেট")
+                            .put("rationaleBn", "ডুপ্লিকেট")
+                    )
+            )
+
+        val result = parseChapterTopicAuditJson(
+            obj = json,
+            chapterId = 7L,
+            existingTopics = listOf(t1),
+        )
+        assertEquals(1, result.existingReviews.size)
+        assertEquals(1, result.missingTopics.size)
+        assertEquals("দুতরফা দাখিলা পদ্ধতি", result.missingTopics.first().titleBn)
+        assertTrue(result.missingTopics.first().isSelected)
+        assertEquals("বোর্ড পরীক্ষার জন্য মূল ভিত্তি", result.missingTopics.first().rationaleBn)
+    }
+
+    @Test
+    fun `parseChapterTopicAuditJson handles empty existingTopics gracefully with fallback Bengali summary`() {
+        val json = JSONObject()
+            .put("overallSummaryBn", "")
+            .put("existingReviews", JSONArray())
+            .put(
+                "missingTopics",
+                JSONArray()
+                    .put(
+                        JSONObject()
+                            .put("titleBn", "অর্থায়নের ধারণা")
+                            .put("subtopicsText", "অর্থায়নের শ্রেণিবিভাগ, কার্যাবলি")
+                            .put("rationaleBn", "প্রাথমিক ধারণা স্পষ্ট করে")
+                    )
+            )
+
+        val result = parseChapterTopicAuditJson(
+            obj = json,
+            chapterId = 9L,
+            existingTopics = emptyList(),
+        )
+        assertTrue(result.existingReviews.isEmpty())
+        assertEquals(1, result.missingTopics.size)
+        assertTrue(result.overallSummaryBn.contains("১") || result.overallSummaryBn.contains("1"))
     }
 }

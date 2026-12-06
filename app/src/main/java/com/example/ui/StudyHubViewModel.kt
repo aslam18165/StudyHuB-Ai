@@ -31,6 +31,7 @@ import com.example.domain.AiTaskState
 import com.example.domain.AuthUserSummary
 import com.example.domain.ChapterDraftItem
 import com.example.domain.ChapterPriority
+import com.example.domain.ChapterTopicAuditResult
 import com.example.domain.ChapterWithDetails
 import com.example.domain.DailyIntensity
 import com.example.domain.DailyPlannerChatMessage
@@ -54,6 +55,9 @@ import com.example.domain.ThemeMode
 import com.example.domain.UiLightingPalette
 import com.example.domain.UiLightingPreset
 import com.example.domain.VerificationStatus
+import com.example.security.AppCheckDiagnosticInfo
+import com.example.security.readLocalAppCheckMetadata
+import com.example.security.verifyAppCheckTokenLive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -118,8 +122,11 @@ data class StudyHubUiState(
     val studyStreakSummary: StudyStreakSummary = GuidanceEngine.computeStudyStreak(emptyList()),
     val backupFeedbackState: AiTaskState<String> = AiTaskState.Idle,
     val aiPingState: AiTaskState<String> = AiTaskState.Idle,
+    val appCheckDiagnostic: AppCheckDiagnosticInfo = AppCheckDiagnosticInfo(),
+    val isCheckingAppCheck: Boolean = false,
     val dailyAiInsightState: AiTaskState<String> = AiTaskState.Idle,
     val chapterAiDraftState: ScopedAiState<String> = ScopedAiState(-1L, AiTaskState.Idle),
+    val topicAuditState: ScopedAiState<ChapterTopicAuditResult> = ScopedAiState(-1L, AiTaskState.Idle),
     val syllabusAiDraftState: ScopedAiState<List<SyllabusDraftItem>> = ScopedAiState(-1L, AiTaskState.Idle),
     val chapterSuggestionState: ScopedAiState<List<ChapterDraftItem>> = ScopedAiState(-1L, AiTaskState.Idle),
     val flashcardDraftState: ScopedAiState<List<FlashcardDraftItem>> = ScopedAiState(-1L, AiTaskState.Idle),
@@ -146,8 +153,11 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
     private val cachedAiCount = MutableStateFlow(0)
     private val backupFeedbackState = MutableStateFlow<AiTaskState<String>>(AiTaskState.Idle)
     private val aiPingState = MutableStateFlow<AiTaskState<String>>(AiTaskState.Idle)
+    private val appCheckDiagnosticState = MutableStateFlow(readLocalAppCheckMetadata(application))
+    private val isCheckingAppCheck = MutableStateFlow(false)
     private val dailyAiInsightState = MutableStateFlow<AiTaskState<String>>(AiTaskState.Idle)
     private val chapterAiDraftState = MutableStateFlow(ScopedAiState<String>(-1L, AiTaskState.Idle))
+    private val topicAuditState = MutableStateFlow(ScopedAiState<ChapterTopicAuditResult>(-1L, AiTaskState.Idle))
     private val syllabusAiDraftState = MutableStateFlow(ScopedAiState<List<SyllabusDraftItem>>(-1L, AiTaskState.Idle))
     private val chapterSuggestionState = MutableStateFlow(ScopedAiState<List<ChapterDraftItem>>(-1L, AiTaskState.Idle))
     private val flashcardDraftState = MutableStateFlow(ScopedAiState<List<FlashcardDraftItem>>(-1L, AiTaskState.Idle))
@@ -163,6 +173,7 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
     )
 
     private var activeChapterDraftTargetId: Long = -1L
+    private var activeTopicAuditTargetId: Long = -1L
     private var activeSyllabusDraftTargetId: Long = -1L
     private var activeChapterSuggestionTargetId: Long = -1L
     private var activeFlashcardDraftTargetId: Long = -1L
@@ -171,10 +182,12 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
     private val dailyLockMutex = Mutex()
 
     private var pingJob: Job? = null
+    private var appCheckProbeJob: Job? = null
     private var dailyInsightJob: Job? = null
     private var dailyPlannerJob: Job? = null
     private var extraStudyJob: Job? = null
     private var chapterDraftJob: Job? = null
+    private var topicAuditJob: Job? = null
     private var syllabusDraftJob: Job? = null
     private var chapterSuggestionJob: Job? = null
     private var flashcardDraftJob: Job? = null
@@ -204,8 +217,11 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
     private data class AiAndFeedbackSnapshot(
         val backup: AiTaskState<String>,
         val ping: AiTaskState<String>,
+        val appCheckDiag: AppCheckDiagnosticInfo,
+        val checkingAppCheck: Boolean,
         val dailyInsight: AiTaskState<String>,
         val chapterDraft: ScopedAiState<String>,
+        val topicAudit: ScopedAiState<ChapterTopicAuditResult>,
         val syllabusDraft: ScopedAiState<List<SyllabusDraftItem>>,
         val chapterSug: ScopedAiState<List<ChapterDraftItem>>,
         val flashcardDraft: ScopedAiState<List<FlashcardDraftItem>>,
@@ -255,8 +271,11 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
     private val aiAndFeedbackFlow = combine(
         backupFeedbackState,
         aiPingState,
+        appCheckDiagnosticState,
+        isCheckingAppCheck,
         dailyAiInsightState,
         chapterAiDraftState,
+        topicAuditState,
         syllabusAiDraftState,
         chapterSuggestionState,
         flashcardDraftState,
@@ -267,13 +286,16 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         AiAndFeedbackSnapshot(
             backup = values[0] as AiTaskState<String>,
             ping = values[1] as AiTaskState<String>,
-            dailyInsight = values[2] as AiTaskState<String>,
-            chapterDraft = values[3] as ScopedAiState<String>,
-            syllabusDraft = values[4] as ScopedAiState<List<SyllabusDraftItem>>,
-            chapterSug = values[5] as ScopedAiState<List<ChapterDraftItem>>,
-            flashcardDraft = values[6] as ScopedAiState<List<FlashcardDraftItem>>,
-            practiceDraft = values[7] as ScopedAiState<List<PracticeQuestionDraftItem>>,
-            refreshing = values[8] as Boolean,
+            appCheckDiag = values[2] as AppCheckDiagnosticInfo,
+            checkingAppCheck = values[3] as Boolean,
+            dailyInsight = values[4] as AiTaskState<String>,
+            chapterDraft = values[5] as ScopedAiState<String>,
+            topicAudit = values[6] as ScopedAiState<ChapterTopicAuditResult>,
+            syllabusDraft = values[7] as ScopedAiState<List<SyllabusDraftItem>>,
+            chapterSug = values[8] as ScopedAiState<List<ChapterDraftItem>>,
+            flashcardDraft = values[9] as ScopedAiState<List<FlashcardDraftItem>>,
+            practiceDraft = values[10] as ScopedAiState<List<PracticeQuestionDraftItem>>,
+            refreshing = values[11] as Boolean,
         )
     }
 
@@ -411,8 +433,11 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
             studyStreakSummary = GuidanceEngine.computeStudyStreak(activityDays),
             backupFeedbackState = aiSnap.backup,
             aiPingState = aiSnap.ping,
+            appCheckDiagnostic = aiSnap.appCheckDiag,
+            isCheckingAppCheck = aiSnap.checkingAppCheck,
             dailyAiInsightState = aiSnap.dailyInsight,
             chapterAiDraftState = aiSnap.chapterDraft,
+            topicAuditState = aiSnap.topicAudit,
             syllabusAiDraftState = aiSnap.syllabusDraft,
             chapterSuggestionState = aiSnap.chapterSug,
             flashcardDraftState = aiSnap.flashcardDraft,
@@ -708,6 +733,7 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
             authError.value = null
             dailyAiInsightState.value = AiTaskState.Idle
             clearChapterAiDraft()
+            clearTopicAudit()
             clearSyllabusAiDraft()
             clearChapterSuggestions()
             clearFlashcardDrafts()
@@ -1268,6 +1294,25 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         cachedAiCount.value = aiRepository.countCacheForUser(activeCacheScope())
     }
 
+    fun onAppCheckTokenUpdated() {
+        aiRepository.clearModelCache()
+        appCheckDiagnosticState.value = readLocalAppCheckMetadata(getApplication())
+        aiPingState.value = AiTaskState.Idle
+    }
+
+    fun probeAppCheckDiagnostics(forceRefresh: Boolean = true) {
+        appCheckProbeJob?.cancel()
+        isCheckingAppCheck.value = true
+        appCheckProbeJob = viewModelScope.launch {
+            try {
+                val info = verifyAppCheckTokenLive(getApplication(), forceRefresh = forceRefresh)
+                appCheckDiagnosticState.value = info
+            } finally {
+                isCheckingAppCheck.value = false
+            }
+        }
+    }
+
     fun testServerAiConnection() {
         val state = uiState.value
         if (!state.aiModeStatus.isAiActive) {
@@ -1281,9 +1326,19 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         aiPingState.value = AiTaskState.Loading
         pingJob = viewModelScope.launch {
             try {
+                if (config.engineMode == AiEngineMode.FIREBASE_AI_LOGIC) {
+                    isCheckingAppCheck.value = true
+                    val diag = verifyAppCheckTokenLive(getApplication(), forceRefresh = false)
+                    appCheckDiagnosticState.value = diag
+                    isCheckingAppCheck.value = false
+                }
                 val msg = aiRepository.pingServerAi(config)
                 aiPingState.value = AiTaskState.Success(msg)
             } catch (e: Exception) {
+                isCheckingAppCheck.value = false
+                if (config.engineMode == AiEngineMode.FIREBASE_AI_LOGIC) {
+                    appCheckDiagnosticState.value = verifyAppCheckTokenLive(getApplication(), forceRefresh = false)
+                }
                 aiPingState.value = AiTaskState.Error(e.message ?: "সংযোগ পরীক্ষা ব্যর্থ হয়েছে।")
             }
         }
@@ -1385,6 +1440,136 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         chapterDraftJob?.cancel()
         activeChapterDraftTargetId = -1L
         chapterAiDraftState.value = ScopedAiState(-1L, AiTaskState.Idle)
+    }
+
+    fun requestChapterTopicAudit(
+        details: ChapterWithDetails,
+        hint: String = "",
+        forceRefresh: Boolean = false,
+    ) {
+        val targetId = details.chapter.id
+        activeTopicAuditTargetId = targetId
+        val state = uiState.value
+        if (!state.aiModeStatus.isAiActive) {
+            topicAuditState.value = ScopedAiState(
+                targetId,
+                AiTaskState.Error(
+                    aiInactiveErrorMessage("অফলাইন মোড চালু আছে। টপিক রিচেক ও নতুন টপিক পেতে অনলাইন AI বা নিজস্ব API Key চালু করুন।")
+                ),
+            )
+            return
+        }
+        val scope = activeCacheScope(state.authUser)
+        val config = currentAiRuntimeConfig(state.preferences)
+
+        topicAuditJob?.cancel()
+        topicAuditState.value = ScopedAiState(targetId, AiTaskState.Loading)
+        topicAuditJob = viewModelScope.launch {
+            try {
+                val result = aiRepository.auditAndSuggestChapterTopics(
+                    uidScope = scope,
+                    chapterId = targetId,
+                    subjectName = details.subject.nameBn,
+                    paperLabel = details.subject.paperLabel,
+                    chapterNumber = details.chapter.chapterNumber,
+                    chapterTitle = details.chapter.titleBn,
+                    chapterSummary = details.chapter.summaryBn,
+                    existingTopics = details.topics,
+                    hint = hint,
+                    forceRefresh = forceRefresh,
+                    runtimeConfig = config,
+                )
+                refreshCacheCounter()
+                if (activeTopicAuditTargetId == targetId) {
+                    topicAuditState.value = ScopedAiState(targetId, AiTaskState.Success(result))
+                }
+            } catch (e: Exception) {
+                if (activeTopicAuditTargetId == targetId) {
+                    topicAuditState.value = ScopedAiState(
+                        targetId,
+                        AiTaskState.Error(e.message ?: "টপিক রিচেক করা যায়নি।"),
+                    )
+                }
+            }
+        }
+    }
+
+    fun toggleTopicAuditExistingSelection(chapterId: Long, topicId: Long) {
+        val current = topicAuditState.value
+        if (current.targetId != chapterId || current.state !is AiTaskState.Success) return
+        val updated = current.state.data.copy(
+            existingReviews = current.state.data.existingReviews.map { item ->
+                if (item.topicId == topicId) item.copy(applyUpdate = !item.applyUpdate) else item
+            }
+        )
+        topicAuditState.value = ScopedAiState(chapterId, AiTaskState.Success(updated))
+    }
+
+    fun toggleTopicAuditMissingSelection(chapterId: Long, draftId: String) {
+        val current = topicAuditState.value
+        if (current.targetId != chapterId || current.state !is AiTaskState.Success) return
+        val updated = current.state.data.copy(
+            missingTopics = current.state.data.missingTopics.map { item ->
+                if (item.id == draftId) item.copy(isSelected = !item.isSelected) else item
+            }
+        )
+        topicAuditState.value = ScopedAiState(chapterId, AiTaskState.Success(updated))
+    }
+
+    fun approveAndApplyTopicAudit(chapterId: Long) {
+        val current = topicAuditState.value
+        if (current.targetId != chapterId || current.state !is AiTaskState.Success) return
+        val audit = current.state.data
+        val selectedUpdates = audit.existingReviews.filter { it.applyUpdate }
+        val selectedMissing = audit.missingTopics.filter { it.isSelected && it.titleBn.isNotBlank() }
+        if (selectedUpdates.isEmpty() && selectedMissing.isEmpty()) return
+
+        viewModelScope.launch(Dispatchers.IO) {
+            selectedUpdates.forEach { review ->
+                val topic = dao.getTopicById(review.topicId) ?: return@forEach
+                val newSubtopics = review.suggestedSubtopicsText.trim().ifBlank { topic.subtopicsText }
+                val newStatus = if (topic.verificationStatus == VerificationStatus.USER_VERIFIED) {
+                    VerificationStatus.USER_VERIFIED
+                } else {
+                    VerificationStatus.AI_APPROVED
+                }
+                dao.updateTopic(
+                    topic.copy(
+                        subtopicsText = newSubtopics,
+                        verificationStatus = newStatus,
+                    )
+                )
+            }
+
+            if (selectedMissing.isNotEmpty()) {
+                val existing = dao.getTopicsForChapter(chapterId)
+                var nextOrder = (existing.maxOfOrNull { it.orderIndex } ?: 0) + 1
+                val newTopics = selectedMissing.map { item ->
+                    SyllabusTopicEntity(
+                        chapterId = chapterId,
+                        titleBn = item.titleBn.trim(),
+                        subtopicsText = item.subtopicsText.trim(),
+                        isCompleted = false,
+                        isBookmarked = false,
+                        verificationStatus = VerificationStatus.AI_APPROVED,
+                        orderIndex = nextOrder++,
+                    )
+                }
+                dao.insertTopics(newTopics)
+                dao.getChapterById(chapterId)?.let { ch ->
+                    if (ch.isCompleted) {
+                        dao.updateChapter(ch.copy(isCompleted = false))
+                    }
+                }
+            }
+        }
+        clearTopicAudit()
+    }
+
+    fun clearTopicAudit() {
+        topicAuditJob?.cancel()
+        activeTopicAuditTargetId = -1L
+        topicAuditState.value = ScopedAiState(-1L, AiTaskState.Idle)
     }
 
     fun requestSyllabusAiDraft(subject: SubjectEntity, chapterHint: String, forceRefresh: Boolean = false) {
