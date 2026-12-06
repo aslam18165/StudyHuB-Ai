@@ -409,6 +409,10 @@ class AiResponseCacheStore(context: Context) {
         PREFS_NAME,
         Context.MODE_PRIVATE,
     )
+    private val persistentPrefs = context.applicationContext.getSharedPreferences(
+        PERSISTENT_PREFS_NAME,
+        Context.MODE_PRIVATE,
+    )
 
     private data class CacheEntry(
         val key: String,
@@ -457,6 +461,22 @@ class AiResponseCacheStore(context: Context) {
         val now = System.currentTimeMillis()
         val remaining = loadValidEntries(now).filterNot { it.key == key }
         saveEntries(remaining)
+    }
+
+    @Synchronized
+    fun getPersistentJsonObject(key: String): JSONObject? {
+        val raw = persistentPrefs.getString(key, null) ?: return null
+        return runCatching { JSONObject(raw) }.getOrNull()
+    }
+
+    @Synchronized
+    fun putPersistentJsonObject(key: String, obj: JSONObject) {
+        persistentPrefs.edit().putString(key, obj.toString()).commit()
+    }
+
+    @Synchronized
+    fun removePersistentKey(key: String) {
+        persistentPrefs.edit().remove(key).commit()
     }
 
     @Synchronized
@@ -526,6 +546,7 @@ class AiResponseCacheStore(context: Context) {
 
     companion object {
         private const val PREFS_NAME = "studyhub_ai_cache_v2"
+        private const val PERSISTENT_PREFS_NAME = "studyhub_daily_lock_v1"
         private const val KEY_ENTRIES = "entries"
         private const val MAX_CACHE_ENTRIES = 80
         private const val AI_CACHE_TTL_MS = 7L * 24L * 60L * 60L * 1000L

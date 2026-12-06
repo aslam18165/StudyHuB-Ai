@@ -812,11 +812,23 @@ fun SectionHeaderRow(
     actionLabel: String? = null,
     onActionClick: (() -> Unit)? = null,
     actionTestTag: String? = null,
+    isExpanded: Boolean? = null,
+    onToggleExpand: (() -> Unit)? = null,
+    expandTestTag: String? = null,
     modifier: Modifier = Modifier,
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .then(
+                if (onToggleExpand != null) {
+                    Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onToggleExpand() }
+                } else {
+                    Modifier
+                }
+            )
             .padding(top = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -872,6 +884,18 @@ fun SectionHeaderRow(
                     text = actionLabel,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        } else if (isExpanded != null && onToggleExpand != null) {
+            IconButton(
+                onClick = onToggleExpand,
+                modifier = (if (expandTestTag != null) Modifier.testTag(expandTestTag) else Modifier)
+                    .minimumInteractiveComponentSize(),
+            ) {
+                Icon(
+                    imageVector = if (isExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    contentDescription = if (isExpanded) "সংক্ষিপ্ত করুন" else "বিস্তারিত দেখুন",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }

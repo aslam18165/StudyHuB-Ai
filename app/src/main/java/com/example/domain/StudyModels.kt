@@ -231,6 +231,12 @@ data class FocusProblemItem(
     val detailBn: String,
 )
 
+data class DailyTargetTopicItem(
+    val topicId: Long?,
+    val titleBn: String,
+    val isCompleted: Boolean,
+)
+
 data class DailyRecommendationItem(
     val subjectId: Long,
     val subjectNameBn: String,
@@ -243,6 +249,12 @@ data class DailyRecommendationItem(
     val isBookmarked: Boolean,
     val priorityLevel: ChapterPriority,
     val allocatedMinutes: Int? = null,
+    val targetTopics: List<DailyTargetTopicItem> = emptyList(),
+    val isChapterCompleted: Boolean = false,
+    val isTodayTargetCompleted: Boolean = false,
+    val totalTopicsInChapter: Int = 0,
+    val completedTopicsInChapter: Int = 0,
+    val isManuallyAdded: Boolean = false,
 )
 
 data class DailyStudyGuidance(
@@ -257,6 +269,8 @@ data class DailyStudyGuidance(
     val isAllCompleted: Boolean,
     val isAiPlanned: Boolean = false,
     val plannedMinutes: Int? = null,
+    val isTodayTargetCompleted: Boolean = false,
+    val completedTodayCount: Int = 0,
 )
 
 data class AiPlannedChapterItem(
@@ -264,6 +278,8 @@ data class AiPlannedChapterItem(
     val allocatedMinutes: Int,
     val reasonBn: String,
     val topicTitles: List<String>,
+    val targetTopicIds: List<Long> = emptyList(),
+    val isManuallyAdded: Boolean = false,
 )
 
 data class AiDailyTargetPlan(
@@ -274,6 +290,8 @@ data class AiDailyTargetPlan(
     val paceNoteBn: String,
     val plannedChapters: List<AiPlannedChapterItem>,
     val isFromChat: Boolean = false,
+    val isAiPlanned: Boolean = true,
+    val completedFallbackTopicKeys: Set<String> = emptySet(),
 )
 
 data class DailyPlannerChatMessage(
@@ -289,6 +307,8 @@ data class DailyTargetPlannerUiState(
     val errorMessage: String? = null,
     val activePlan: AiDailyTargetPlan? = null,
     val chatMessages: List<DailyPlannerChatMessage> = emptyList(),
+    val isGeneratingExtra: Boolean = false,
+    val extraErrorMessage: String? = null,
 )
 
 data class SyllabusDraftItem(

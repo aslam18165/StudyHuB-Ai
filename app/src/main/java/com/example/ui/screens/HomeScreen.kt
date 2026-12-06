@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Login
+import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.CheckCircle
@@ -82,6 +83,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -89,10 +91,12 @@ import com.example.data.local.GuidanceEngine
 import com.example.domain.AiTaskState
 import com.example.domain.DailyIntensity
 import com.example.domain.DailyRecommendationItem
+import com.example.domain.DailyTargetTopicItem
 import com.example.domain.FocusProblemItem
 import com.example.ui.StudyHubUiState
 import com.example.ui.StudyHubViewModel
 import com.example.ui.formatStudyMinutesBn
+import com.example.ui.components.AddMoreStudySheet
 import com.example.ui.components.AuthErrorBanner
 import com.example.ui.components.ChapterPriorityBadge
 import com.example.ui.components.EmptyStateCard
@@ -106,6 +110,7 @@ import com.example.ui.components.WeeklyStreakStripCard
 import com.example.ui.components.studyCardBorder
 import com.example.ui.components.studyCardColors
 import com.example.ui.components.studyCardGlow
+import com.example.ui.theme.LocalStudySemanticColors
 import com.example.ui.theme.LocalStudyTextMerge
 
 @Composable
@@ -124,7 +129,9 @@ fun HomeScreen(
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showInfoDialog by remember { mutableStateOf(false) }
     var showGoalDialog by remember { mutableStateOf(false) }
+    var showAddMoreStudySheet by remember { mutableStateOf(false) }
     var progressExpanded by rememberSaveable { mutableStateOf(false) }
+    var todayTargetExpanded by rememberSaveable { mutableStateOf(true) }
 
     val stats = uiState.summaryStats
     val guidance = uiState.dailyStudyGuidance
@@ -255,14 +262,133 @@ fun HomeScreen(
         }
 
         item {
+            val badgeLabel = when {
+                guidance.recommendations.isEmpty() -> null
+                guidance.isTodayTargetCompleted -> "সব সম্পন্ন"
+                else -> "${GuidanceEngine.toBanglaDigits(guidance.completedTodayCount)}/${GuidanceEngine.toBanglaDigits(guidance.recommendations.size)} সম্পন্ন"
+            }
             SectionHeaderRow(
                 icon = Icons.Filled.EditNote,
                 title = "আজকের প্রস্তাবিত পড়া",
-                badgeText = if (guidance.recommendations.isEmpty()) null else "${GuidanceEngine.toBanglaDigits(guidance.recommendations.size)}টি",
+                badgeText = badgeLabel,
+                isExpanded = todayTargetExpanded,
+                onToggleExpand = { todayTargetExpanded = !todayTargetExpanded },
+                expandTestTag = "toggle_today_recommendations_expand",
             )
         }
 
-        if (guidance.recommendations.isEmpty()) {
+        if (!todayTargetExpanded) {
+            item(key = "today_target_collapsed_summary") {
+                Card(
+                    onClick = { todayTargetExpanded = true },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = studyCardColors(),
+                    border = studyCardBorder(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .studyCardGlow(16.dp)
+                        .testTag("today_target_collapsed_card"),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = guidance.headlineBn,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = if (guidance.isTodayTargetCompleted) {
+                                    "আজকের টার্গেট সম্পন্ন — খুলতে বা আরও পড়তে চাপুন"
+                                } else {
+                                    "${GuidanceEngine.toBanglaDigits(guidance.recommendations.size)}টি অধ্যায় দেখতে চাপুন"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Filled.ExpandMore,
+                            contentDescription = "বিস্তারিত দেখুন",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+
+        if (todayTargetExpanded && guidance.isTodayTargetCompleted && guidance.recommendations.isNotEmpty()) {
+            item(key = "daily_target_completed_banner") {
+                val semantic = LocalStudySemanticColors.current
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = studyCardColors(),
+                    border = BorderStroke(1.2.dp, semantic.verifiedFg.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .studyCardGlow(18.dp)
+                        .testTag("daily_target_completed_card"),
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(16.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = semantic.verifiedBg,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.CheckCircle,
+                                    contentDescription = null,
+                                    tint = semantic.verifiedFg,
+                                    modifier = Modifier
+                                        .padding(8.dp)
+                                        .size(22.dp),
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "আজকের টার্গেট সম্পন্ন হয়েছে!",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = "আপনার আজকের নির্ধারিত ${GuidanceEngine.toBanglaDigits(guidance.recommendations.size)}টি অধ্যায়ের পড়া সফলভাবে শেষ হয়েছে। পরের দিনের অধ্যায় স্বয়ংক্রিয়ভাবে যোগ করা হয়নি।",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Button(
+                            onClick = { showAddMoreStudySheet = true },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("add_more_study_button"),
+                        ) {
+                            Icon(Icons.Filled.AddCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("আজকে আমি আরো পড়তে চাই")
+                        }
+                    }
+                }
+            }
+        }
+
+        if (todayTargetExpanded && guidance.recommendations.isEmpty()) {
             item {
                 EmptyStateCard(
                     icon = Icons.Filled.CheckCircle,
@@ -274,13 +400,32 @@ fun HomeScreen(
                     },
                 )
             }
-        } else {
+        } else if (todayTargetExpanded) {
             items(guidance.recommendations, key = { it.chapterId }) { rec ->
                 DailyRecommendationCard(
                     item = rec,
                     onClick = { onOpenChapter(rec.chapterId) },
-                    onComplete = { viewModel.toggleChapterCompleted(rec.chapterId, true) },
+                    onComplete = { viewModel.toggleDailyRecommendationCheck(rec) },
+                    onToggleTopic = { idx, topic ->
+                        viewModel.toggleDailyTargetTopic(rec.chapterId, idx, topic)
+                    },
                 )
+            }
+
+            if (!guidance.isTodayTargetCompleted) {
+                item(key = "inline_add_more_study_action") {
+                    OutlinedButton(
+                        onClick = { showAddMoreStudySheet = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("add_more_study_secondary_button"),
+                    ) {
+                        Icon(Icons.Filled.AddCircle, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("আজকে আমি আরো পড়তে চাই")
+                    }
+                }
             }
         }
 
@@ -661,6 +806,28 @@ fun HomeScreen(
         onSaveTargetDays = { days -> viewModel.setTargetDays(days) },
         onSelectIntensity = { intensity: DailyIntensity -> viewModel.setDailyIntensity(intensity) },
     )
+
+    if (showAddMoreStudySheet) {
+        AddMoreStudySheet(
+            uiState = uiState,
+            onDismiss = {
+                viewModel.dismissExtraStudyError()
+                showAddMoreStudySheet = false
+            },
+            onDismissError = { viewModel.dismissExtraStudyError() },
+            onRequestAiExtra = { minutes, instruction ->
+                viewModel.requestExtraAiStudyTopics(
+                    extraMinutes = minutes,
+                    customInstruction = instruction,
+                    onSuccess = { showAddMoreStudySheet = false },
+                )
+            },
+            onConfirmManualExtra = { wholeChapterIds, topicIdsByChapter ->
+                viewModel.appendManualExtraStudyItems(wholeChapterIds, topicIdsByChapter)
+                showAddMoreStudySheet = false
+            },
+        )
+    }
 }
 
 @Composable
@@ -701,13 +868,21 @@ private fun DailyRecommendationCard(
     item: DailyRecommendationItem,
     onClick: () -> Unit,
     onComplete: () -> Unit,
+    onToggleTopic: (Int, DailyTargetTopicItem) -> Unit,
 ) {
     val textMerge = LocalStudyTextMerge.current
+    val semantic = LocalStudySemanticColors.current
+    val isDone = item.isTodayTargetCompleted
+
     Card(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
         colors = studyCardColors(),
-        border = studyCardBorder(),
+        border = if (isDone) {
+            BorderStroke(1.dp, semantic.verifiedFg.copy(alpha = 0.45f))
+        } else {
+            studyCardBorder()
+        },
         modifier = Modifier
             .fillMaxWidth()
             .studyCardGlow(16.dp)
@@ -727,13 +902,13 @@ private fun DailyRecommendationCard(
                     .testTag("complete_rec_${item.chapterId}"),
             ) {
                 Icon(
-                    imageVector = Icons.Filled.RadioButtonUnchecked,
-                    contentDescription = "সম্পন্ন হিসেবে চিহ্নিত করুন",
-                    tint = MaterialTheme.colorScheme.primary,
+                    imageVector = if (isDone) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                    contentDescription = if (isDone) "সম্পন্ন হয়েছে (আনডু করতে চাপুন)" else "সম্পন্ন হিসেবে চিহ্নিত করুন",
+                    tint = if (isDone) semantic.verifiedFg else MaterialTheme.colorScheme.primary,
                 )
             }
             Column(
-                verticalArrangement = Arrangement.spacedBy(if (textMerge.enabled) 3.dp else 5.dp),
+                verticalArrangement = Arrangement.spacedBy(if (textMerge.enabled) 4.dp else 6.dp),
                 modifier = Modifier.weight(1f),
             ) {
                 FlowRow(
@@ -784,40 +959,115 @@ private fun DailyRecommendationCard(
                             }
                         }
                     }
+                    if (isDone) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = semantic.verifiedBg,
+                            modifier = Modifier.align(Alignment.CenterVertically),
+                        ) {
+                            Text(
+                                text = if (item.isChapterCompleted) "অধ্যায় সম্পন্ন" else "আজকের অংশ সম্পন্ন",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = semantic.verifiedFg,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    } else if (item.isManuallyAdded) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = Modifier.align(Alignment.CenterVertically),
+                        ) {
+                            Text(
+                                text = "অতিরিক্ত যোগ",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
                 }
                 Text(
                     text = "অধ্যায় ${GuidanceEngine.toBanglaDigits(item.chapterNumber)}: ${item.chapterTitleBn}",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        textDecoration = if (isDone) TextDecoration.LineThrough else TextDecoration.None,
+                    ),
+                    color = if (isDone) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                 )
-                if (textMerge.enabled) {
-                    val mergedDescription = buildString {
-                        append(item.reasonBn)
-                        if (item.pendingTopicTitles.isNotEmpty()) {
-                            append(" • বাকি টপিক: ")
-                            append(item.pendingTopicTitles.joinToString(", "))
+                Text(
+                    text = if (item.totalTopicsInChapter > 0) {
+                        "${item.reasonBn} • অধ্যায়ে সম্পন্ন ${GuidanceEngine.toBanglaDigits(item.completedTopicsInChapter)}/${GuidanceEngine.toBanglaDigits(item.totalTopicsInChapter)} টপিক"
+                    } else {
+                        item.reasonBn
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = textMerge.bodyTextAlign,
+                )
+
+                if (item.targetTopics.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(top = 2.dp),
+                    ) {
+                        item.targetTopics.forEachIndexed { idx, topic ->
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (topic.isCompleted) {
+                                    semantic.verifiedBg.copy(alpha = 0.85f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.68f)
+                                },
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (topic.isCompleted) {
+                                        semantic.verifiedFg.copy(alpha = 0.45f)
+                                    } else {
+                                        MaterialTheme.colorScheme.outlineVariant
+                                    },
+                                ),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onToggleTopic(idx, topic) }
+                                    .testTag("daily_topic_chip_${item.chapterId}_$idx"),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = if (topic.isCompleted) {
+                                            Icons.Filled.CheckCircle
+                                        } else {
+                                            Icons.Filled.RadioButtonUnchecked
+                                        },
+                                        contentDescription = null,
+                                        tint = if (topic.isCompleted) {
+                                            semantic.verifiedFg
+                                        } else {
+                                            MaterialTheme.colorScheme.primary
+                                        },
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = topic.titleBn,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            textDecoration = if (topic.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
+                                        ),
+                                        color = if (topic.isCompleted) {
+                                            semantic.verifiedFg
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
                         }
-                    }
-                    Text(
-                        text = mergedDescription,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = textMerge.bodyTextAlign,
-                    )
-                } else {
-                    Text(
-                        text = item.reasonBn,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (item.pendingTopicTitles.isNotEmpty()) {
-                        Text(
-                            text = "বাকি টপিক: ${item.pendingTopicTitles.joinToString(", ")}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                     }
                 }
             }

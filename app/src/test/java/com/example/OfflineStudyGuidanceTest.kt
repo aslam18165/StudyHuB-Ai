@@ -14,6 +14,7 @@ import com.example.data.local.SubjectEntity
 import com.example.data.local.SyllabusTopicEntity
 import com.example.domain.AiEngineMode
 import com.example.domain.AiModelSelection
+import com.example.domain.AiPlannedChapterItem
 import com.example.domain.AiTaskTier
 import com.example.domain.ChapterPriority
 import com.example.domain.DailyIntensity
@@ -419,5 +420,217 @@ class OfflineStudyGuidanceTest {
         val parsedV3 = BackupExportManager.parseBackupJson(v3Json)
         assertEquals(1, parsedV3.subjects.size)
         assertNull(parsedV3.preferences)
+    }
+
+    @Test
+    fun `hsc daily guidance caps to at most 2 chapters with topic ids and excludes already targeted items`() {
+        val subjects = listOf(
+            SubjectEntity(1L, "হিসাববিজ্ঞান", "১ম পত্র", "ব্যবসায় শিক্ষা", "২৫৩", 1, true),
+            SubjectEntity(2L, "ব্যবসায় সংগঠন", "১ম পত্র", "ব্যবসায় শিক্ষা", "২৭৭", 2, true),
+            SubjectEntity(3L, "ফিন্যান্স", "১ম পত্র", "ব্যবসায় শিক্ষা", "২৯২", 3, true),
+        )
+        val chapters = listOf(
+            ChapterEntity(10L, 1L, 1, "হিসাববিজ্ঞান পরিচিতি", "", false, orderIndex = 1, priorityLevel = ChapterPriority.BOARD_FOCUS),
+            ChapterEntity(20L, 2L, 1, "ব্যবসায় পরিচিতি", "", false, orderIndex = 1, priorityLevel = ChapterPriority.BOARD_FOCUS),
+            ChapterEntity(30L, 3L, 1, "অর্থায়নের সূচনা", "", false, orderIndex = 1, priorityLevel = ChapterPriority.NORMAL),
+            ChapterEntity(40L, 1L, 2, "হিসাবের বইসমূহ", "", false, orderIndex = 2, priorityLevel = ChapterPriority.NORMAL),
+        )
+        val topics = listOf(
+            SyllabusTopicEntity(101L, 10L, "হিসাব সমীকরণ", "", isCompleted = false, orderIndex = 1),
+            SyllabusTopicEntity(102L, 10L, "লেনদেনের বৈশিষ্ট্য", "", isCompleted = false, orderIndex = 2),
+            SyllabusTopicEntity(103L, 10L, "ভাউচার ও চালান", "", isCompleted = false, orderIndex = 3),
+            SyllabusTopicEntity(201L, 20L, "ব্যবসায়ের আওতা", "", isCompleted = false, orderIndex = 1),
+            SyllabusTopicEntity(301L, 30L, "অর্থের সময়মূল্য", "", isCompleted = false, orderIndex = 1),
+        )
+
+        val initial = GuidanceEngine.computeDailyGuidance(
+            subjects = subjects,
+            chapters = chapters,
+            topics = topics,
+            intensity = DailyIntensity.INTENSIVE,
+            targetDays = 1,
+        )
+        assertTrue(initial.recommendations.size in 1..2)
+        val firstRec = initial.recommendations.first()
+        assertTrue(firstRec.targetTopics.isNotEmpty())
+        assertTrue(firstRec.targetTopics.all { it.topicId != null })
+        assertFalse(initial.isTodayTargetCompleted)
+
+        // Excluding already targeted topics in chapter 10 + chapter 20 returns remaining topics/chapters
+        val excludedTopicIds = initial.recommendations.flatMap { rec -> rec.targetTopics.mapNotNull { it.topicId } }.toSet()
+        val extra = GuidanceEngine.computeDailyGuidance(
+            subjects = subjects,
+            chapters = chapters,
+            topics = topics,
+            intensity = DailyIntensity.LIGHT,
+            targetDays = null,
+            excludedChapterIds = setOf(20L),
+            excludedTopicIds = excludedTopicIds,
+        )
+        assertTrue(extra.recommendations.isNotEmpty())
+        val extraTopicIds = extra.recommendations.flatMap { rec -> rec.targetTopics.mapNotNull { it.topicId } }.toSet()
+        assertTrue(extraTopicIds.none { it in excludedTopicIds })
+        assertTrue(extra.recommendations.none { it.chapterId == 20L })
+    }
+
+    @Test
+    fun `locked daily target never rolls over to next day chapters when items are completed until explicit extra request`() {
+        val subjects = listOf(
+            SubjectEntity(1L, "হিসাববিজ্ঞান", "১ম পত্র", "ব্যবসায় শিক্ষা", "২৫৩", 1, true),
+            SubjectEntity(2L, "ব্যবসায় সংগঠন", "১ম পত্র", "ব্যবসায় শিক্ষা", "২৭৭", 2, true),
+            SubjectEntity(3L, "ফিন্যান্স", "১ম পত্র", "ব্যবসায় শিক্ষা", "২৯২", 3, true),
+        )
+        val ch10 = ChapterEntity(10L, 1L, 1, "হিসাববিজ্ঞান পরিচিতি", "", false, orderIndex = 1, priorityLevel = ChapterPriority.BOARD_FOCUS)
+        val ch20 = ChapterEntity(20L, 2L, 1, "ব্যবসায় পরিচিতি", "", false, orderIndex = 1, priorityLevel = ChapterPriority.BOARD_FOCUS)
+        val ch30 = ChapterEntity(30L, 3L, 1, "অর্থায়নের সূচনা", "", false, orderIndex = 1, priorityLevel = ChapterPriority.NORMAL)
+        val ch40 = ChapterEntity(40L, 1L, 2, "হিসাবের বইসমূহ", "", false, orderIndex = 2, priorityLevel = ChapterPriority.NORMAL)
+
+        val initialGuidance = GuidanceEngine.computeDailyGuidance(
+            subjects = subjects,
+            chapters = listOf(ch10, ch20, ch30, ch40),
+            topics = emptyList(),
+            intensity = DailyIntensity.BALANCED,
+            targetDays = null,
+        )
+        assertEquals(listOf(10L, 20L), initialGuidance.recommendations.map { it.chapterId })
+
+        val lockedPlan = GuidanceEngine.buildOfflineLockedPlan(
+            dateKey = "2026-12-06",
+            dailyMinutes = 120,
+            guidance = initialGuidance,
+        )
+
+        // Check off first chapter -> still shows only [10, 20], never pulls ch30 or ch40
+        val afterFirstDone = GuidanceEngine.resolveLockedDailyGuidance(
+            plan = lockedPlan,
+            subjects = subjects,
+            chapters = listOf(ch10.copy(isCompleted = true), ch20, ch30, ch40),
+            topics = emptyList(),
+            intensity = DailyIntensity.BALANCED,
+        )!!
+        assertEquals(listOf(10L, 20L), afterFirstDone.recommendations.map { it.chapterId })
+        assertEquals(1, afterFirstDone.completedTodayCount)
+        assertFalse(afterFirstDone.isTodayTargetCompleted)
+
+        // Check off second chapter -> remains in completed mode with ONLY [10, 20]
+        val afterBothDone = GuidanceEngine.resolveLockedDailyGuidance(
+            plan = lockedPlan,
+            subjects = subjects,
+            chapters = listOf(ch10.copy(isCompleted = true), ch20.copy(isCompleted = true), ch30, ch40),
+            topics = emptyList(),
+            intensity = DailyIntensity.BALANCED,
+        )!!
+        assertEquals(listOf(10L, 20L), afterBothDone.recommendations.map { it.chapterId })
+        assertEquals(2, afterBothDone.completedTodayCount)
+        assertTrue(afterBothDone.isTodayTargetCompleted)
+        assertFalse(afterBothDone.isAllCompleted)
+        assertEquals("আজকের টার্গেট সম্পন্ন হয়েছে!", afterBothDone.headlineBn)
+
+        // Only after user explicitly adds ch30 via "আজকে আমি আরো পড়তে চাই" does ch30 appear
+        val expandedPlan = GuidanceEngine.mergeExtraItemsIntoLockedPlan(
+            todayKey = "2026-12-06",
+            basePlan = lockedPlan,
+            extraMinutes = 60,
+            newItems = listOf(
+                AiPlannedChapterItem(
+                    chapterId = 30L,
+                    allocatedMinutes = 60,
+                    reasonBn = "অতিরিক্ত পড়া",
+                    topicTitles = emptyList(),
+                    targetTopicIds = emptyList(),
+                    isManuallyAdded = true,
+                )
+            ),
+            markAsAi = false,
+        )
+        val afterExtraRequested = GuidanceEngine.resolveLockedDailyGuidance(
+            plan = expandedPlan,
+            subjects = subjects,
+            chapters = listOf(ch10.copy(isCompleted = true), ch20.copy(isCompleted = true), ch30, ch40),
+            topics = emptyList(),
+            intensity = DailyIntensity.BALANCED,
+        )!!
+        assertEquals(listOf(10L, 20L, 30L), afterExtraRequested.recommendations.map { it.chapterId })
+        assertEquals(2, afterExtraRequested.completedTodayCount)
+        assertFalse(afterExtraRequested.isTodayTargetCompleted)
+    }
+
+    @Test
+    fun `locked daily target completes at topic level without rolling in remaining chapter topics`() {
+        val subjects = listOf(
+            SubjectEntity(1L, "হিসাববিজ্ঞান", "১ম পত্র", "ব্যবসায় শিক্ষা", "২৫৩", 1, true),
+        )
+        val ch10 = ChapterEntity(10L, 1L, 1, "হিসাববিজ্ঞান পরিচিতি", "", false, orderIndex = 1, priorityLevel = ChapterPriority.BOARD_FOCUS)
+        val ch20 = ChapterEntity(20L, 1L, 2, "হিসাবের বইসমূহ", "", false, orderIndex = 2, priorityLevel = ChapterPriority.NORMAL)
+
+        val t101 = SyllabusTopicEntity(101L, 10L, "টপিক ১", "", isCompleted = false, orderIndex = 1)
+        val t102 = SyllabusTopicEntity(102L, 10L, "টপিক ২", "", isCompleted = false, orderIndex = 2)
+        val t103 = SyllabusTopicEntity(103L, 10L, "টপিক ৩ (আগামীকাল)", "", isCompleted = false, orderIndex = 3)
+        val t104 = SyllabusTopicEntity(104L, 10L, "টপিক ৪ (আগামীকাল)", "", isCompleted = false, orderIndex = 4)
+
+        val lockedPlan = GuidanceEngine.buildOfflineLockedPlan(
+            dateKey = "2026-12-06",
+            dailyMinutes = 90,
+            guidance = GuidanceEngine.computeDailyGuidance(
+                subjects = subjects,
+                chapters = listOf(ch10, ch20),
+                topics = listOf(t101, t102, t103, t104),
+                intensity = DailyIntensity.LIGHT, // 1 chapter, 2 topics: [101, 102]
+                targetDays = null,
+            ),
+        )
+        assertEquals(listOf(10L), lockedPlan.plannedChapters.map { it.chapterId })
+        assertEquals(listOf(101L, 102L), lockedPlan.plannedChapters.first().targetTopicIds)
+
+        // Complete today's 2 assigned topics while t103 & t104 and ch20 remain incomplete
+        val resolvedDone = GuidanceEngine.resolveLockedDailyGuidance(
+            plan = lockedPlan,
+            subjects = subjects,
+            chapters = listOf(ch10, ch20),
+            topics = listOf(
+                t101.copy(isCompleted = true),
+                t102.copy(isCompleted = true),
+                t103,
+                t104,
+            ),
+            intensity = DailyIntensity.LIGHT,
+        )!!
+        assertEquals(listOf(10L), resolvedDone.recommendations.map { it.chapterId })
+        assertEquals(listOf(101L, 102L), resolvedDone.recommendations.first().targetTopics.mapNotNull { it.topicId })
+        assertTrue(resolvedDone.isTodayTargetCompleted)
+        assertFalse(resolvedDone.recommendations.first().isChapterCompleted)
+        assertEquals("আজকের টার্গেট সম্পন্ন হয়েছে!", resolvedDone.headlineBn)
+
+        // Explicitly add t103 to today's target -> unlocks completed state for t103
+        val extended = GuidanceEngine.mergeExtraItemsIntoLockedPlan(
+            todayKey = "2026-12-06",
+            basePlan = lockedPlan,
+            extraMinutes = 30,
+            newItems = listOf(
+                AiPlannedChapterItem(
+                    chapterId = 10L,
+                    allocatedMinutes = 30,
+                    reasonBn = "অতিরিক্ত টপিক",
+                    topicTitles = listOf("টপিক ৩ (আগামীকাল)"),
+                    targetTopicIds = listOf(103L),
+                    isManuallyAdded = true,
+                )
+            ),
+            markAsAi = false,
+        )
+        val resolvedExtended = GuidanceEngine.resolveLockedDailyGuidance(
+            plan = extended,
+            subjects = subjects,
+            chapters = listOf(ch10, ch20),
+            topics = listOf(
+                t101.copy(isCompleted = true),
+                t102.copy(isCompleted = true),
+                t103,
+                t104,
+            ),
+            intensity = DailyIntensity.LIGHT,
+        )!!
+        assertEquals(listOf(101L, 102L, 103L), resolvedExtended.recommendations.first().targetTopics.mapNotNull { it.topicId })
+        assertFalse(resolvedExtended.isTodayTargetCompleted)
     }
 }

@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Button
@@ -62,6 +63,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,6 +74,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.ui.StudyHubUiState
 import com.example.ui.components.AuthErrorBanner
@@ -112,11 +115,18 @@ fun DailyTargetPlannerCard(
     val savedMinutes = uiState.preferences.dailyStudyMinutes ?: 120
 
     var sliderMinutes by remember { mutableIntStateOf(savedMinutes) }
-    var chatExpanded by remember { mutableStateOf(false) }
+    var cardExpanded by rememberSaveable { mutableStateOf(false) }
+    var chatExpanded by rememberSaveable { mutableStateOf(false) }
     var chatInput by remember { mutableStateOf("") }
 
     LaunchedEffect(savedMinutes) {
         sliderMinutes = savedMinutes
+    }
+
+    LaunchedEffect(planner.errorMessage, planner.isPlanning) {
+        if (planner.errorMessage != null || planner.isPlanning) {
+            cardExpanded = true
+        }
     }
 
     Box(
@@ -125,6 +135,7 @@ fun DailyTargetPlannerCard(
             .testTag("daily_target_planner_card"),
     ) {
         Card(
+            onClick = { cardExpanded = !cardExpanded },
             shape = RoundedCornerShape(22.dp),
             colors = studyCardColors(),
             border = studyCardBorder(),
@@ -133,8 +144,11 @@ fun DailyTargetPlannerCard(
                 .studyCardGlow(22.dp),
         ) {
             Column(
-                verticalArrangement = Arrangement.spacedBy(textMerge.sectionSpacing),
-                modifier = Modifier.padding(textMerge.cardPadding),
+                verticalArrangement = Arrangement.spacedBy(if (cardExpanded) textMerge.sectionSpacing else 0.dp),
+                modifier = Modifier.padding(
+                    horizontal = textMerge.cardPadding,
+                    vertical = if (cardExpanded) textMerge.cardPadding else 12.dp,
+                ),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -143,7 +157,7 @@ fun DailyTargetPlannerCard(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.weight(1f),
                     ) {
                         Box(
@@ -162,82 +176,121 @@ fun DailyTargetPlannerCard(
                                 modifier = Modifier.size(18.dp),
                             )
                         }
-                        Column {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    text = "প্রতিদিনের টার্গেট ও AI প্ল্যানার",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                if (guidance.isAiPlanned) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = semantic.aiBg,
-                                    ) {
-                                        Text(
-                                            text = "AI সক্রিয়",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = semantic.aiFg,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                        )
-                                    }
-                                }
-                            }
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "পড়ার সময় ঠিক করুন বা AI-এর সাথে কথা বলে বদলান",
+                                text = "প্রতিদিনের টার্গেট ও AI প্ল্যানার",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = if (cardExpanded) {
+                                    "পড়ার সময় ঠিক করুন বা AI-এর সাথে কথা বলে বদলান"
+                                } else {
+                                    guidance.headlineBn
+                                },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (cardExpanded) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
 
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (guidance.isAiPlanned) {
-                            IconButton(
-                                onClick = onResetCustomPlan,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("reset_ai_daily_plan_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.RestartAlt,
-                                    contentDescription = "স্বাভাবিক রুটিনে ফিরুন",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         Surface(
                             shape = CircleShape,
-                            color = if (chatExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
+                            color = if (guidance.isAiPlanned) semantic.aiBg else MaterialTheme.colorScheme.primaryContainer,
+                        ) {
+                            Text(
+                                text = if (guidance.isAiPlanned) {
+                                    "AI • ${formatStudyMinutesBn(savedMinutes)}"
+                                } else {
+                                    formatStudyMinutesBn(savedMinutes)
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (guidance.isAiPlanned) semantic.aiFg else MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                        IconButton(
+                            onClick = { cardExpanded = !cardExpanded },
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .clip(CircleShape)
-                                .clickable { chatExpanded = !chatExpanded }
-                                .testTag("toggle_daily_planner_chat_button"),
+                                .testTag("toggle_daily_target_expand_button"),
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                            ) {
-                                Icon(
-                                    imageVector = if (chatExpanded) Icons.Filled.ExpandLess else Icons.Filled.Chat,
-                                    contentDescription = "AI চ্যাট খুলুন",
-                                    tint = if (chatExpanded) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(15.dp),
-                                )
-                                Text(
-                                    text = if (chatExpanded) "বন্ধ" else "AI চ্যাট",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = if (chatExpanded) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
-                                )
-                            }
+                            Icon(
+                                imageVector = if (cardExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                contentDescription = if (cardExpanded) "সংক্ষিপ্ত করুন" else "বিস্তারিত দেখুন",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }
+
+                AnimatedVisibility(
+                    visible = cardExpanded,
+                    enter = fadeIn(tween(200)) + expandVertically(tween(220)),
+                    exit = fadeOut(tween(150)) + shrinkVertically(tween(200)),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(textMerge.sectionSpacing)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (guidance.isAiPlanned) {
+                                TextButton(
+                                    onClick = onResetCustomPlan,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("reset_ai_daily_plan_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.RestartAlt,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("স্বাভাবিক রুটিন")
+                                }
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = if (chatExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(CircleShape)
+                                    .clickable { chatExpanded = !chatExpanded }
+                                    .testTag("toggle_daily_planner_chat_button"),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = if (chatExpanded) Icons.Filled.ExpandLess else Icons.Filled.Chat,
+                                        contentDescription = "AI চ্যাট খুলুন",
+                                        tint = if (chatExpanded) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                    Text(
+                                        text = if (chatExpanded) "চ্যাট বন্ধ" else "AI চ্যাট",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = if (chatExpanded) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
+                                    )
+                                }
+                            }
+                        }
 
                 Surface(
                     shape = RoundedCornerShape(14.dp),
@@ -519,6 +572,8 @@ fun DailyTargetPlannerCard(
                                 }
                             }
                         }
+                    }
+                }
                     }
                 }
             }

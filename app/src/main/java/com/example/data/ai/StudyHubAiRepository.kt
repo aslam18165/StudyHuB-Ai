@@ -1035,6 +1035,11 @@ ${missedSummary.ifBlank { "সব প্রশ্নের উত্তর স�
         val plan: AiDailyTargetPlan,
     )
 
+    data class PlannerTopicInput(
+        val topicId: Long,
+        val titleBn: String,
+    )
+
     data class PlannerChapterInput(
         val chapterId: Long,
         val subjectNameBn: String,
@@ -1044,6 +1049,8 @@ ${missedSummary.ifBlank { "সব প্রশ্নের উত্তর স�
         val priorityLabel: String,
         val isBookmarked: Boolean,
         val pendingTopics: List<String>,
+        val totalTopicsCount: Int = 0,
+        val pendingTopicItems: List<PlannerTopicInput> = emptyList(),
     )
 
     suspend fun generateDailyTargetPlan(
@@ -1054,6 +1061,7 @@ ${missedSummary.ifBlank { "সব প্রশ্নের উত্তর স�
         chatHistory: List<DailyPlannerChatMessage>,
         userInstruction: String?,
         forceRefresh: Boolean = false,
+        isExtraStudyAppend: Boolean = false,
         runtimeConfig: AiRuntimeConfig = AiRuntimeConfig(),
     ): DailyPlanGenerationResult {
         if (availableChapters.isEmpty()) {
@@ -1061,18 +1069,27 @@ ${missedSummary.ifBlank { "সব প্রশ্নের উত্তর স�
         }
 
         val clampedMinutes = dailyMinutes.coerceIn(30, 480)
-        val validIds = availableChapters.map { it.chapterId }.toSet()
+        val chaptersById = availableChapters.associateBy { it.chapterId }
+        val validIds = chaptersById.keys
         val trimmedInstruction = userInstruction?.trim().orEmpty()
 
         val chaptersContext = availableChapters.take(45).joinToString("\n") { ch ->
-            val topicsPart = if (ch.pendingTopics.isNotEmpty()) {
-                ch.pendingTopics.take(5).joinToString(", ")
+            val topicSource = if (ch.pendingTopicItems.isNotEmpty()) {
+                ch.pendingTopicItems.map { it.titleBn }
+            } else {
+                ch.pendingTopics
+            }
+            val topicsPart = if (topicSource.isNotEmpty()) {
+                topicSource.take(8).joinToString(" | ")
             } else {
                 "মূল ধারণা ও অনুশীলন"
             }
             val tags = buildList {
                 if (ch.isBookmarked) add("বুকমার্ক")
                 if (ch.priorityLabel != "সাধারণ") add(ch.priorityLabel)
+                if (ch.totalTopicsCount > 0) {
+                    add("মোট ${ch.totalTopicsCount} টপিক, বাকি ${topicSource.size}")
+                }
             }.joinToString(", ")
             val tagText = if (tags.isNotEmpty()) " [$tags]" else ""
             "- id=${ch.chapterId} | ${ch.subjectNameBn} (${ch.paperLabel}) | অধ্যায় ${ch.chapterNumber}: ${ch.chapterTitleBn}$tagText | বাকি টপিক: $topicsPart"
@@ -1082,20 +1099,26 @@ ${missedSummary.ifBlank { "সব প্রশ্নের উত্তর স�
             if (msg.isUser) "শিক্ষার্থী: ${msg.text}" else "সহকারী: ${msg.text}"
         }
 
-        val instructionBlock = if (trimmedInstruction.isNotBlank()) {
-            "শিক্ষার্থীর বর্তমান অনুরোধ: \"$trimmedInstruction\""
-        } else {
-            "শিক্ষার্থী আজ মোট $clampedMinutes মিনিট পড়ার সময় নির্ধারণ করেছেন। এই সময়ের মধ্যে সবচেয়ে কার্যকর ও ভারসাম্যপূর্ণ দৈনিক রুটিন তৈরি করুন।"
+        val instructionBlock = when {
+            isExtraStudyAppend && trimmedInstruction.isNotBlank() ->
+                "শিক্ষার্থী আজকের মূল টার্গেট শেষ করে অতিরিক্ত পড়া যোগ করতে চান। অনুরোধ: \"$trimmedInstruction\""
+            isExtraStudyAppend ->
+                "শিক্ষার্থী আজকের নির্ধারিত টার্গেট শেষ করে অতিরিক্ত $clampedMinutes মিনিট আরও পড়তে চান। শুধু বাকি অংশ থেকে ১টি (বা সর্বোচ্চ ২টি) নতুন অধ্যায় ও গভীর টপিক দিন।"
+            trimmedInstruction.isNotBlank() ->
+                "শিক্ষার্থীর বর্তমান অনুরোধ: \"$trimmedInstruction\""
+            else ->
+                "শিক্ষার্থী আজ মোট $clampedMinutes মিনিট পড়ার সময় নির্ধারণ করেছেন। এই সময়ে ১–২টি অধ্যায়ের গভীর টপিক ভাগ করে কার্যকর দৈনিক রুটিন তৈরি করুন।"
         }
 
-        val cacheKey = "${uidScope}:dailyplan:${cacheStore.stableHash("${runtimeConfig.modelSelection.name}|$dateKey|$clampedMinutes|$trimmedInstruction|${availableChapters.map { it.chapterId }}")}"
-        if (!forceRefresh && trimmedInstruction.isBlank()) {
+        val cacheKey = "${uidScope}:dailyplan:${cacheStore.stableHash("${runtimeConfig.modelSelection.name}|$dateKey|$clampedMinutes|$isExtraStudyAppend|$trimmedInstruction|${availableChapters.map { it.chapterId to it.pendingTopics.size }}")}"
+        if (!forceRefresh && !isExtraStudyAppend && trimmedInstruction.isBlank()) {
             cacheStore.getCachedJsonObject(cacheKey)?.let { cachedObj ->
                 val parsed = parseDailyPlanJson(
                     obj = cachedObj,
                     dateKey = dateKey,
                     dailyMinutes = clampedMinutes,
                     validChapterIds = validIds,
+                    chaptersById = chaptersById,
                     isFromChat = false,
                 )
                 if (parsed != null) return parsed
@@ -1120,27 +1143,38 @@ ${missedSummary.ifBlank { "সব প্রশ্নের উত্তর স�
             )
         )
 
-        val prompt = """
-আপনি বাংলাদেশের HSC ব্যবসায় শিক্ষা শিক্ষার্থীদের স্মার্ট ডেইলি স্টাডি প্ল্যানার।
-শিক্ষার্থীর আজকের নির্ধারিত পড়ার মোট সময়: $clampedMinutes মিনিট।
+        val chapterRangeRule = when {
+            isExtraStudyAppend -> "অতিরিক্ত পড়ার জন্য মাত্র ১টি (অথবা সময় ৯০+ মিনিট হলে সর্বোচ্চ ২টি) অধ্যায় নির্বাচন করুন।"
+            clampedMinutes <= 90 -> "সময় কম থাকায় মাত্র ১টি অধ্যায়ের ২–৪টি মূল টপিক গভীরভাবে বাছাই করুন।"
+            clampedMinutes <= 240 -> "HSC সিলেবাস অনেক বড়—তাই ১ থেকে সর্বোচ্চ ২টি অধ্যায় বাছাই করে প্রতিটি থেকে ২–৫টি গভীর টপিক দিন (অতিরিক্ত অধ্যায় চাপিয়ে দেবেন না)।"
+            else -> "বেশি সময় থাকলেও সাধারণত ১ থেকে ২টি (সর্বোচ্চ ৩টি) অধ্যায়ে গভীর ও পূর্ণাঙ্গ টপিক ভাগ করে দিন।"
+        }
 
-নিচে শিক্ষার্থীর সিলেবাসের অসমাপ্ত অধ্যায়গুলো (সঠিক chapterId সহ) দেওয়া হলো:
+        val prompt = """
+আপনি বাংলাদেশের HSC ব্যবসায় শিক্ষা শিক্ষার্থীদের স্মার্ট ও বাস্তবসম্মত ডেইলি স্টাডি প্ল্যানার।
+শিক্ষার্থীর ${if (isExtraStudyAppend) "অতিরিক্ত" else "আজকের নির্ধারিত"} পড়ার সময়: $clampedMinutes মিনিট।
+
+নিচে শিক্ষার্থীর সিলেবাসের অসমাপ্ত অধ্যায়গুলো (সঠিক chapterId ও বাকি টপিকসহ) দেওয়া হলো:
 $chaptersContext
 
-${if (recentChatText.isNotBlank()) "পূর্ববর্তী কথোপকথন:\n$recentChatText\n" else ""}
+${if (recentChatText.isNotBlank() && !isExtraStudyAppend) "পূর্ববর্তী কথোপকথন:\n$recentChatText\n" else ""}
 $instructionBlock
 
-কঠোর নিয়মাবলি:
+কঠোর নিয়মাবলি (HSC বাস্তবসম্মত সিলেবাস নীতি):
 ১. অবশ্যই কেবল উপরের তালিকায় থাকা প্রকৃত integer `chapterId` ব্যবহার করুন—কখনোই নতুন বা বানানো chapterId দেবেন না।
-২. শিক্ষার্থী যদি নির্দিষ্ট বিষয় (যেমন: শুধু দুটি বই/বিষয়) বা নির্দিষ্ট অধ্যায় পড়তে চান বা বাদ দিতে চান, সেই নির্দেশ হুবহু অনুসরণ করুন।
-৩. নির্বাচিত অধ্যায়গুলোর `allocatedMinutes`-এর যোগফল মোটামুটি $clampedMinutes মিনিটের কাছাকাছি রাখুন (সাধারণত ২ থেকে ৬টি অধ্যায় বা সময় অনুযায়ী ১-৬টি অধ্যায়)।
-৪. `assistantReplyBn`-এ বাংলায় বন্ধুত্বপূর্ণভাবে (২-৩ বাক্যে) কী পরিবর্তন বা রুটিন তৈরি করা হলো তা জানান।
-৫. `headlineBn` সংক্ষিপ্ত রাখুন (যেমন: "আজ ২ ঘণ্টার লক্ষ্য: ২টি বিষয় ও ৩টি অধ্যায়"), `summaryBn` ও `paceNoteBn` বাংলায় স্পষ্ট লিখুন।
-৬. প্রতিটি নির্বাচিত অধ্যায়ের `topicTitles`-এ আজকের উপযোগী ২-৪টি টপিক রাখুন।
+২. HSC-এর প্রতিটি অধ্যায় অনেক বড়। প্রতিদিন একটি সম্পূর্ণ অধ্যায় শেষ করা বাধ্যতামূলক নয়; বরং $chapterRangeRule
+৩. শিক্ষার্থী যদি নির্দিষ্ট বিষয় বা অধ্যায় পড়তে বা বাদ দিতে চান, সেই নির্দেশ হুবহু অনুসরণ করুন।
+৪. প্রতিটি নির্বাচিত অধ্যায়ের `topicTitles`-এ উপরের `বাকি টপিক` তালিকা থেকে হুবহু টপিকের নাম নিয়ে গভীর ও নির্দিষ্ট ২–৫টি টপিক দিন (যেখানে টপিক না থাকে সেখানে নির্দিষ্ট মূল উপ-বিষয় দিন)।
+৫. নির্বাচিত অধ্যায়গুলোর `allocatedMinutes`-এর যোগফল মোটামুটি $clampedMinutes মিনিটের কাছাকাছি রাখুন।
+৬. `assistantReplyBn`-এ বাংলায় বন্ধুত্বপূর্ণভাবে (২-৩ বাক্যে) কী সাজানো হলো জানান; `headlineBn` সংক্ষিপ্ত রাখুন, এবং `summaryBn` ও `paceNoteBn` বাংলায় স্পষ্ট লিখুন।
 """.trim()
 
         return try {
-            val plannerTier = if (trimmedInstruction.isBlank()) AiTaskTier.BALANCED else AiTaskTier.LIGHTWEIGHT
+            val plannerTier = if (trimmedInstruction.isBlank() && !isExtraStudyAppend) {
+                AiTaskTier.BALANCED
+            } else {
+                AiTaskTier.LIGHTWEIGHT
+            }
             val rawJson = executeStructuredJsonInference(runtimeConfig, plannerTier, prompt, dualSchema, maxTokens = 4096)
             val root = JSONObject(rawJson)
             val parsed = parseDailyPlanJson(
@@ -1148,10 +1182,13 @@ $instructionBlock
                 dateKey = dateKey,
                 dailyMinutes = clampedMinutes,
                 validChapterIds = validIds,
-                isFromChat = trimmedInstruction.isNotBlank(),
+                chaptersById = chaptersById,
+                isFromChat = trimmedInstruction.isNotBlank() || isExtraStudyAppend,
             ) ?: throw IllegalStateException("AI থেকে উপযুক্ত অধ্যায় নির্বাচন পাওয়া যায়নি। আবার চেষ্টা করুন।")
 
-            cacheStore.putCachedJsonObject(cacheKey, root)
+            if (!isExtraStudyAppend) {
+                cacheStore.putCachedJsonObject(cacheKey, root)
+            }
             parsed
         } catch (e: CancellationException) {
             throw e
@@ -1166,14 +1203,21 @@ $instructionBlock
         plan.plannedChapters.forEach { item ->
             val topicsArr = JSONArray()
             item.topicTitles.forEach { topicsArr.put(it) }
+            val topicIdsArr = JSONArray()
+            item.targetTopicIds.forEach { topicIdsArr.put(it) }
             chaptersArr.put(
                 JSONObject()
                     .put("chapterId", item.chapterId)
                     .put("allocatedMinutes", item.allocatedMinutes)
                     .put("reasonBn", item.reasonBn)
                     .put("topicTitles", topicsArr)
+                    .put("targetTopicIds", topicIdsArr)
+                    .put("isManuallyAdded", item.isManuallyAdded)
             )
         }
+        val completedFallbackArr = JSONArray()
+        plan.completedFallbackTopicKeys.forEach { completedFallbackArr.put(it) }
+
         val root = JSONObject()
             .put("dateKey", plan.dateKey)
             .put("dailyMinutes", plan.dailyMinutes)
@@ -1181,12 +1225,19 @@ $instructionBlock
             .put("summaryBn", plan.summaryBn)
             .put("paceNoteBn", plan.paceNoteBn)
             .put("isFromChat", plan.isFromChat)
+            .put("isAiPlanned", plan.isAiPlanned)
+            .put("completedFallbackTopicKeys", completedFallbackArr)
             .put("selectedChapters", chaptersArr)
-        cacheStore.putCachedJsonObject("${uidScope}:active_daily_plan", root)
+        cacheStore.putPersistentJsonObject("${uidScope}:active_daily_plan", root)
     }
 
     fun loadActiveDailyPlan(uidScope: String, todayDateKey: String): AiDailyTargetPlan? {
-        val root = cacheStore.getCachedJsonObject("${uidScope}:active_daily_plan") ?: return null
+        val key = "${uidScope}:active_daily_plan"
+        val root = cacheStore.getPersistentJsonObject(key)
+            ?: cacheStore.getCachedJsonObject(key)?.also { legacy ->
+                cacheStore.putPersistentJsonObject(key, legacy)
+            }
+            ?: return null
         if (root.optString("dateKey") != todayDateKey) return null
         val arr = root.optJSONArray("selectedChapters") ?: return null
         val items = buildList {
@@ -1203,17 +1254,37 @@ $instructionBlock
                         }
                     }
                 }
+                val topicIdsArr = obj.optJSONArray("targetTopicIds")
+                val topicIds = buildList {
+                    if (topicIdsArr != null) {
+                        for (t in 0 until topicIdsArr.length()) {
+                            val tid = topicIdsArr.optLong(t, -1L)
+                            if (tid > 0L) add(tid)
+                        }
+                    }
+                }
                 add(
                     AiPlannedChapterItem(
                         chapterId = id,
                         allocatedMinutes = maxOf(15, obj.optInt("allocatedMinutes", 30)),
                         reasonBn = obj.optString("reasonBn").trim(),
                         topicTitles = topics,
+                        targetTopicIds = topicIds,
+                        isManuallyAdded = obj.optBoolean("isManuallyAdded", false),
                     )
                 )
             }
         }
         if (items.isEmpty()) return null
+        val fallbackArr = root.optJSONArray("completedFallbackTopicKeys")
+        val completedFallbackKeys = buildSet {
+            if (fallbackArr != null) {
+                for (i in 0 until fallbackArr.length()) {
+                    val key = fallbackArr.optString(i).trim()
+                    if (key.isNotEmpty()) add(key)
+                }
+            }
+        }
         return AiDailyTargetPlan(
             dateKey = todayDateKey,
             dailyMinutes = root.optInt("dailyMinutes", 120).coerceIn(30, 480),
@@ -1222,11 +1293,27 @@ $instructionBlock
             paceNoteBn = root.optString("paceNoteBn").trim(),
             plannedChapters = items,
             isFromChat = root.optBoolean("isFromChat", false),
+            isAiPlanned = root.optBoolean("isAiPlanned", true),
+            completedFallbackTopicKeys = completedFallbackKeys,
         )
     }
 
+    fun loadActiveDailyPlanWithGuestFallback(uidScope: String, todayDateKey: String): AiDailyTargetPlan? {
+        loadActiveDailyPlan(uidScope, todayDateKey)?.let { return it }
+        if (uidScope != "local_guest") {
+            val guestPlan = loadActiveDailyPlan("local_guest", todayDateKey)
+            if (guestPlan != null) {
+                saveActiveDailyPlan(uidScope, guestPlan)
+                return guestPlan
+            }
+        }
+        return null
+    }
+
     fun clearActiveDailyPlan(uidScope: String) {
-        cacheStore.removeKey("${uidScope}:active_daily_plan")
+        val key = "${uidScope}:active_daily_plan"
+        cacheStore.removePersistentKey(key)
+        cacheStore.removeKey(key)
     }
 
     private fun parseDailyPlanJson(
@@ -1234,6 +1321,7 @@ $instructionBlock
         dateKey: String,
         dailyMinutes: Int,
         validChapterIds: Set<Long>,
+        chaptersById: Map<Long, PlannerChapterInput>,
         isFromChat: Boolean,
     ): DailyPlanGenerationResult? {
         val arr = obj.optJSONArray("selectedChapters") ?: return null
@@ -1246,7 +1334,7 @@ $instructionBlock
                 val mins = item.optInt("allocatedMinutes", 30).coerceIn(15, 240)
                 val reason = item.optString("reasonBn").trim().ifBlank { "আপনার দৈনিক লক্ষ্য অনুযায়ী নির্বাচিত" }
                 val topicsArr = item.optJSONArray("topicTitles")
-                val topics = buildList {
+                val rawTitles = buildList {
                     if (topicsArr != null) {
                         for (t in 0 until topicsArr.length()) {
                             val s = topicsArr.optString(t).trim()
@@ -1254,12 +1342,41 @@ $instructionBlock
                         }
                     }
                 }
+                val sourceTopics = chaptersById[chId]?.pendingTopicItems.orEmpty()
+                val matchedIds = mutableListOf<Long>()
+                val finalTitles = mutableListOf<String>()
+                rawTitles.forEach { rawTitle ->
+                    val normalizedRaw = rawTitle.lowercase().replace("\\s+".toRegex(), " ").trim()
+                    val exact = sourceTopics.firstOrNull {
+                        it.topicId !in matchedIds &&
+                            it.titleBn.lowercase().replace("\\s+".toRegex(), " ").trim() == normalizedRaw
+                    }
+                    val fuzzy = exact ?: sourceTopics.firstOrNull {
+                        val normSrc = it.titleBn.lowercase().replace("\\s+".toRegex(), " ").trim()
+                        it.topicId !in matchedIds &&
+                            (normSrc.contains(normalizedRaw) || normalizedRaw.contains(normSrc))
+                    }
+                    if (fuzzy != null) {
+                        matchedIds.add(fuzzy.topicId)
+                        finalTitles.add(fuzzy.titleBn)
+                    } else {
+                        finalTitles.add(rawTitle)
+                    }
+                }
+                if (matchedIds.isEmpty() && sourceTopics.isNotEmpty()) {
+                    val fallbackTopics = sourceTopics.take(3)
+                    matchedIds.addAll(fallbackTopics.map { it.topicId })
+                    if (finalTitles.isEmpty()) {
+                        finalTitles.addAll(fallbackTopics.map { it.titleBn })
+                    }
+                }
                 add(
                     AiPlannedChapterItem(
                         chapterId = chId,
                         allocatedMinutes = mins,
                         reasonBn = reason,
-                        topicTitles = topics,
+                        topicTitles = finalTitles,
+                        targetTopicIds = matchedIds,
                     )
                 )
             }
@@ -1267,11 +1384,11 @@ $instructionBlock
         if (planned.isEmpty()) return null
 
         val reply = obj.optString("assistantReplyBn").trim()
-            .ifBlank { "আপনার সময় ও পছন্দ অনুযায়ী আজকের পড়া তালিকা আপডেট করা হয়েছে।" }
+            .ifBlank { "আপনার সময় ও HSC সিলেবাস অনুযায়ী আজকের পড়া তালিকা সাজানো হয়েছে।" }
         val headline = obj.optString("headlineBn").trim()
             .ifBlank { "আজকের AI লক্ষ্য: ${planned.size}টি অধ্যায়" }
         val summary = obj.optString("summaryBn").trim()
-            .ifBlank { "আপনার নির্ধারিত সময়ের জন্য অধ্যায়গুলো সাজানো হয়েছে।" }
+            .ifBlank { "আপনার নির্ধারিত সময়ের জন্য গভীর টপিক অনুযায়ী অধ্যায়গুলো ভাগ করা হয়েছে।" }
         val paceNote = obj.optString("paceNoteBn").trim()
 
         return DailyPlanGenerationResult(
@@ -1284,6 +1401,7 @@ $instructionBlock
                 paceNoteBn = paceNote,
                 plannedChapters = planned,
                 isFromChat = isFromChat,
+                isAiPlanned = true,
             ),
         )
     }

@@ -26,6 +26,7 @@ import com.example.domain.AiDailyTargetPlan
 import com.example.domain.AiEngineMode
 import com.example.domain.AiModelSelection
 import com.example.domain.AiModeStatus
+import com.example.domain.AiPlannedChapterItem
 import com.example.domain.AiTaskState
 import com.example.domain.AuthUserSummary
 import com.example.domain.ChapterDraftItem
@@ -36,6 +37,7 @@ import com.example.domain.DailyPlannerChatMessage
 import com.example.domain.DailyRecommendationItem
 import com.example.domain.DailyStudyGuidance
 import com.example.domain.DailyTargetPlannerUiState
+import com.example.domain.DailyTargetTopicItem
 import com.example.domain.FlashcardDraftItem
 import com.example.domain.FocusProblemItem
 import com.example.domain.MaterialThemeStyle
@@ -60,8 +62,12 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
@@ -162,9 +168,12 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
     private var activeFlashcardDraftTargetId: Long = -1L
     private var activePracticeDraftTargetId: Long = -1L
 
+    private val dailyLockMutex = Mutex()
+
     private var pingJob: Job? = null
     private var dailyInsightJob: Job? = null
     private var dailyPlannerJob: Job? = null
+    private var extraStudyJob: Job? = null
     private var chapterDraftJob: Job? = null
     private var syllabusDraftJob: Job? = null
     private var chapterSuggestionJob: Job? = null
@@ -351,61 +360,26 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         }
 
         val todayKey = GuidanceEngine.todayDateKey()
-        val activeAiPlan = plannerSnap.activePlan?.takeIf { it.dateKey == todayKey }
-        val subjectsById = subjects.associateBy { it.id }
-        val chaptersById = chapters.associateBy { it.id }
-        val topicsByChapterId = topics.groupBy { it.chapterId }
-
-        val aiPlannedRecommendations = if (activeAiPlan != null) {
-            activeAiPlan.plannedChapters.mapNotNull { planned ->
-                val ch = chaptersById[planned.chapterId] ?: return@mapNotNull null
-                if (ch.isCompleted) return@mapNotNull null
-                val sub = subjectsById[ch.subjectId] ?: return@mapNotNull null
-                val pendingTopics = topicsByChapterId[ch.id].orEmpty()
-                    .filter { !it.isCompleted }
-                    .map { it.titleBn }
-                val chosenTopics = planned.topicTitles.ifEmpty { pendingTopics.take(3) }
-                DailyRecommendationItem(
-                    subjectId = sub.id,
-                    subjectNameBn = sub.nameBn,
-                    paperLabel = sub.paperLabel,
-                    chapterId = ch.id,
-                    chapterNumber = ch.chapterNumber,
-                    chapterTitleBn = ch.titleBn,
-                    pendingTopicTitles = chosenTopics,
-                    reasonBn = planned.reasonBn,
-                    isBookmarked = ch.isBookmarked,
-                    priorityLevel = ch.priorityLevel,
-                    allocatedMinutes = planned.allocatedMinutes,
-                )
-            }
-        } else {
-            emptyList()
-        }
-
-        val computedDailyGuidance = if (activeAiPlan != null && aiPlannedRecommendations.isNotEmpty()) {
-            DailyStudyGuidance(
-                intensity = authSnap.prefs.dailyIntensity,
-                targetDays = authSnap.prefs.targetDays,
-                headlineBn = activeAiPlan.headlineBn,
-                summaryBn = activeAiPlan.summaryBn,
-                dailyPaceNoteBn = activeAiPlan.paceNoteBn,
-                recommendedChapterCount = aiPlannedRecommendations.size,
-                recommendedTopicCount = aiPlannedRecommendations.sumOf { it.pendingTopicTitles.size },
-                recommendations = aiPlannedRecommendations,
-                isAllCompleted = false,
-                isAiPlanned = true,
-                plannedMinutes = activeAiPlan.dailyMinutes,
-            )
-        } else {
-            GuidanceEngine.computeDailyGuidance(
+        val activeLockedPlan = plannerSnap.activePlan?.takeIf { it.dateKey == todayKey }
+        val resolvedLocked = activeLockedPlan?.let { plan ->
+            GuidanceEngine.resolveLockedDailyGuidance(
+                plan = plan,
                 subjects = subjects,
                 chapters = chapters,
                 topics = topics,
                 intensity = authSnap.prefs.dailyIntensity,
                 targetDays = authSnap.prefs.targetDays,
-            ).copy(plannedMinutes = authSnap.prefs.dailyStudyMinutes)
+                preferredDailyMinutes = authSnap.prefs.dailyStudyMinutes,
+            )
         }
+
+        val computedDailyGuidance = resolvedLocked ?: GuidanceEngine.computeDailyGuidance(
+            subjects = subjects,
+            chapters = chapters,
+            topics = topics,
+            intensity = authSnap.prefs.dailyIntensity,
+            targetDays = authSnap.prefs.targetDays,
+        ).copy(plannedMinutes = authSnap.prefs.dailyStudyMinutes)
 
         StudyHubUiState(
             isSeeded = authSnap.seeded,
@@ -467,15 +441,27 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
                 authLoading.value = false
                 val scope = activeCacheScope(user)
                 cachedAiCount.value = aiRepository.countCacheForUser(scope)
-                if (dailyTargetPlannerState.value.activePlan == null) {
-                    val savedPlan = aiRepository.loadActiveDailyPlan(
-                        uidScope = scope,
-                        todayDateKey = GuidanceEngine.todayDateKey(),
-                    )
-                    if (savedPlan != null) {
-                        dailyTargetPlannerState.value = dailyTargetPlannerState.value.copy(
-                            activePlan = savedPlan,
-                        )
+                dailyLockMutex.withLock {
+                    val todayKey = GuidanceEngine.todayDateKey()
+                    val current = dailyTargetPlannerState.value.activePlan
+                    if (current == null || current.dateKey != todayKey) {
+                        val savedPlan = withContext(Dispatchers.IO) {
+                            aiRepository.loadActiveDailyPlanWithGuestFallback(
+                                uidScope = scope,
+                                todayDateKey = todayKey,
+                            )
+                        }
+                        if (savedPlan != null) {
+                            dailyTargetPlannerState.value = dailyTargetPlannerState.value.copy(
+                                activePlan = savedPlan,
+                            )
+                        }
+                    } else if (user != null) {
+                        withContext(Dispatchers.IO) {
+                            if (aiRepository.loadActiveDailyPlan(scope, todayKey) == null) {
+                                aiRepository.saveActiveDailyPlan(scope, current)
+                            }
+                        }
                     }
                 }
             }
@@ -484,6 +470,30 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             authManager.attemptAutoSignIn()
             authLoading.value = false
+        }
+
+        // Automatically lock today's initial offline target once seeded (and whenever reset/date changes)
+        // so completing a chapter or topic never auto-pulls tomorrow's tasks into today's list.
+        viewModelScope.launch {
+            combine(
+                coreDbFlow,
+                authStatusFlow,
+                dailyTargetPlannerState.map { it.activePlan?.dateKey }.distinctUntilChanged(),
+            ) { dbSnap, authSnap, _ ->
+                dbSnap to authSnap
+            }.collect { (dbSnap, authSnap) ->
+                if (!authSnap.seeded || dbSnap.subjects.isEmpty() || dbSnap.chapters.isEmpty()) return@collect
+                val scope = activeCacheScope(authSnap.user)
+                dailyLockMutex.withLock {
+                    ensureTodayLockedPlanLocked(
+                        scopeOverride = scope,
+                        subjectsOverride = dbSnap.subjects,
+                        chaptersOverride = dbSnap.chapters,
+                        topicsOverride = dbSnap.topics,
+                        prefsOverride = authSnap.prefs,
+                    )
+                }
+            }
         }
     }
 
@@ -596,11 +606,15 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             prefsStore.setDailyIntensity(intensity)
             prefsStore.setTargetDays(null)
+            clearNonAiLockedPlanIfActive()
         }
     }
 
     fun setTargetDays(days: Int?) {
-        viewModelScope.launch { prefsStore.setTargetDays(days) }
+        viewModelScope.launch {
+            prefsStore.setTargetDays(days)
+            clearNonAiLockedPlanIfActive()
+        }
     }
 
     fun setOfflineMode(enableOffline: Boolean) {
@@ -667,6 +681,15 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
                     authUserFlow.value = result.user
                     prefsStore.setPreferOfflineMode(false)
                     cachedAiCount.value = aiRepository.countCacheForUser(result.user.uid)
+                    dailyLockMutex.withLock {
+                        val todayKey = GuidanceEngine.todayDateKey()
+                        val current = dailyTargetPlannerState.value.activePlan
+                        if (current != null && current.dateKey == todayKey) {
+                            withContext(Dispatchers.IO) {
+                                aiRepository.saveActiveDailyPlan(result.user.uid, current)
+                            }
+                        }
+                    }
                 }
                 is GoogleAuthManager.SignInResult.Cancelled -> Unit
                 is GoogleAuthManager.SignInResult.Error -> {
@@ -692,7 +715,10 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
             clearLiveAiQuiz()
             clearQuizWeaknessAnalysis()
             dailyPlannerJob?.cancel()
-            dailyTargetPlannerState.value = DailyTargetPlannerUiState()
+            extraStudyJob?.cancel()
+            dailyLockMutex.withLock {
+                dailyTargetPlannerState.value = DailyTargetPlannerUiState()
+            }
             aiPingState.value = AiTaskState.Idle
             authActionBusy.value = false
         }
@@ -791,6 +817,7 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
 
     fun toggleChapterCompleted(chapterId: Long, completed: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
+            ensureTodayLockedPlanBeforeMutation()
             val ch = dao.getChapterById(chapterId) ?: return@launch
             dao.updateChapter(ch.copy(isCompleted = completed))
             dao.setTopicsCompletedForChapter(chapterId, completed)
@@ -873,6 +900,7 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
 
     fun toggleTopicCompleted(topicId: Long, completed: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
+            ensureTodayLockedPlanBeforeMutation()
             val topic = dao.getTopicById(topicId) ?: return@launch
             dao.updateTopic(topic.copy(isCompleted = completed))
             val siblings = dao.getTopicsForChapter(topic.chapterId)
@@ -1172,6 +1200,12 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
             payload.preferences?.let { restoredPrefs ->
                 prefsStore.restorePreferencesFromBackup(restoredPrefs)
             }
+            dailyLockMutex.withLock {
+                withContext(Dispatchers.IO) {
+                    aiRepository.clearActiveDailyPlan(activeCacheScope())
+                }
+                dailyTargetPlannerState.value = dailyTargetPlannerState.value.copy(activePlan = null)
+            }
             val chapterTotal = payload.subjects.sumOf { it.chapters.size }
             val prefsSuffix = if (payload.preferences != null) " এবং লক্ষ্য ও সেটিংসসহ" else ""
             backupFeedbackState.value = AiTaskState.Success(
@@ -1187,6 +1221,10 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
     fun resetStarterCurriculum() {
         viewModelScope.launch(Dispatchers.IO) {
             dao.resetToStarterTemplate()
+            dailyLockMutex.withLock {
+                aiRepository.clearActiveDailyPlan(activeCacheScope())
+                dailyTargetPlannerState.value = dailyTargetPlannerState.value.copy(activePlan = null)
+            }
             backupFeedbackState.value = AiTaskState.Success(
                 "প্রাথমিক নমুনা কারিকুলাম রিসেট করা হয়েছে।"
             )
@@ -1963,6 +2001,8 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
             .filter { !it.isCompleted }
             .mapNotNull { ch ->
                 val sub = subjectMap[ch.subjectId] ?: return@mapNotNull null
+                val allTopics = topicsByChapter[ch.id].orEmpty()
+                val pending = allTopics.filter { !it.isCompleted }
                 StudyHubAiRepository.PlannerChapterInput(
                     chapterId = ch.id,
                     subjectNameBn = sub.nameBn,
@@ -1971,9 +2011,11 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
                     chapterTitleBn = ch.titleBn,
                     priorityLabel = ch.priorityLevel.labelBn,
                     isBookmarked = ch.isBookmarked,
-                    pendingTopics = topicsByChapter[ch.id].orEmpty()
-                        .filter { !it.isCompleted }
-                        .map { it.titleBn },
+                    pendingTopics = pending.map { it.titleBn },
+                    totalTopicsCount = allTopics.size,
+                    pendingTopicItems = pending.map {
+                        StudyHubAiRepository.PlannerTopicInput(it.id, it.titleBn)
+                    },
                 )
             }
 
@@ -2013,21 +2055,25 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
                     forceRefresh = forceRefresh,
                     runtimeConfig = config,
                 )
-                aiRepository.saveActiveDailyPlan(scope, result.plan)
-                refreshCacheCounter()
+                dailyLockMutex.withLock {
+                    withContext(Dispatchers.IO) {
+                        aiRepository.saveActiveDailyPlan(scope, result.plan)
+                    }
+                    refreshCacheCounter()
 
-                val aiReplyMsg = DailyPlannerChatMessage(
-                    id = "ai_${System.currentTimeMillis()}",
-                    isUser = false,
-                    text = result.assistantReplyBn,
-                )
-                dailyTargetPlannerState.value = dailyTargetPlannerState.value.copy(
-                    isPlanning = false,
-                    planningStatusBn = "",
-                    errorMessage = null,
-                    activePlan = result.plan,
-                    chatMessages = dailyTargetPlannerState.value.chatMessages + aiReplyMsg,
-                )
+                    val aiReplyMsg = DailyPlannerChatMessage(
+                        id = "ai_${System.currentTimeMillis()}",
+                        isUser = false,
+                        text = result.assistantReplyBn,
+                    )
+                    dailyTargetPlannerState.value = dailyTargetPlannerState.value.copy(
+                        isPlanning = false,
+                        planningStatusBn = "",
+                        errorMessage = null,
+                        activePlan = result.plan,
+                        chatMessages = dailyTargetPlannerState.value.chatMessages + aiReplyMsg,
+                    )
+                }
             } catch (e: Exception) {
                 dailyTargetPlannerState.value = dailyTargetPlannerState.value.copy(
                     isPlanning = false,
@@ -2040,12 +2086,403 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
 
     fun clearCustomAiDailyPlan() {
         dailyPlannerJob?.cancel()
-        aiRepository.clearActiveDailyPlan(activeCacheScope())
-        dailyTargetPlannerState.value = DailyTargetPlannerUiState()
+        extraStudyJob?.cancel()
+        val scope = activeCacheScope()
+        viewModelScope.launch {
+            dailyLockMutex.withLock {
+                withContext(Dispatchers.IO) {
+                    aiRepository.clearActiveDailyPlan(scope)
+                }
+                dailyTargetPlannerState.value = DailyTargetPlannerUiState()
+                withContext(Dispatchers.IO) {
+                    ensureTodayLockedPlanLocked(scopeOverride = scope)
+                }
+            }
+        }
     }
 
     fun dismissDailyPlannerError() {
         dailyTargetPlannerState.value = dailyTargetPlannerState.value.copy(errorMessage = null)
+    }
+
+    fun dismissExtraStudyError() {
+        dailyTargetPlannerState.value = dailyTargetPlannerState.value.copy(extraErrorMessage = null)
+    }
+
+    fun toggleDailyRecommendationCheck(item: DailyRecommendationItem) {
+        if (!item.isTodayTargetCompleted) {
+            toggleChapterCompleted(item.chapterId, true)
+        } else if (item.isChapterCompleted) {
+            toggleChapterCompleted(item.chapterId, false)
+        } else {
+            // Item completed via individual topics while leaving remaining chapter topics open:
+            // tapping again marks all assigned today topics incomplete so user can re-study or adjust.
+            viewModelScope.launch(Dispatchers.IO) {
+                val topicIds = item.targetTopics.mapNotNull { it.topicId }
+                if (topicIds.isNotEmpty()) {
+                    topicIds.forEach { tid ->
+                        dao.getTopicById(tid)?.let { topic ->
+                            if (topic.isCompleted) {
+                                dao.updateTopic(topic.copy(isCompleted = false))
+                            }
+                        }
+                    }
+                    dao.getChapterById(item.chapterId)?.let { ch ->
+                        if (ch.isCompleted) dao.updateChapter(ch.copy(isCompleted = false))
+                    }
+                } else {
+                    val scope = activeCacheScope()
+                    dailyLockMutex.withLock {
+                        val plan = dailyTargetPlannerState.value.activePlan ?: return@withLock
+                        val updatedKeys = plan.completedFallbackTopicKeys.toMutableSet()
+                        item.targetTopics.forEachIndexed { idx, t ->
+                            updatedKeys.remove(GuidanceEngine.fallbackTopicKey(item.chapterId, idx, t.titleBn))
+                        }
+                        val updatedPlan = plan.copy(completedFallbackTopicKeys = updatedKeys)
+                        aiRepository.saveActiveDailyPlan(scope, updatedPlan)
+                        dailyTargetPlannerState.value = dailyTargetPlannerState.value.copy(activePlan = updatedPlan)
+                    }
+                }
+            }
+        }
+    }
+
+    fun toggleDailyTargetTopic(
+        chapterId: Long,
+        topicIndex: Int,
+        topicItem: DailyTargetTopicItem,
+    ) {
+        val tid = topicItem.topicId
+        if (tid != null) {
+            toggleTopicCompleted(tid, !topicItem.isCompleted)
+            return
+        }
+        val scope = activeCacheScope()
+        viewModelScope.launch(Dispatchers.IO) {
+            var nowCompleted = false
+            dailyLockMutex.withLock {
+                val plan = dailyTargetPlannerState.value.activePlan ?: return@withLock
+                val fbKey = GuidanceEngine.fallbackTopicKey(chapterId, topicIndex, topicItem.titleBn)
+                val updatedKeys = plan.completedFallbackTopicKeys.toMutableSet()
+                nowCompleted = if (fbKey in updatedKeys) {
+                    updatedKeys.remove(fbKey)
+                    false
+                } else {
+                    updatedKeys.add(fbKey)
+                    true
+                }
+                val updatedPlan = plan.copy(completedFallbackTopicKeys = updatedKeys)
+                aiRepository.saveActiveDailyPlan(scope, updatedPlan)
+                dailyTargetPlannerState.value = dailyTargetPlannerState.value.copy(activePlan = updatedPlan)
+            }
+            if (nowCompleted) {
+                recordActivityTodayLocked()
+            }
+        }
+    }
+
+    fun requestExtraAiStudyTopics(
+        extraMinutes: Int,
+        customInstruction: String? = null,
+        onSuccess: () -> Unit = {},
+    ) {
+        val state = uiState.value
+        val todayKey = GuidanceEngine.todayDateKey()
+        val scope = activeCacheScope(state.authUser)
+        val currentPlan = dailyTargetPlannerState.value.activePlan?.takeIf { it.dateKey == todayKey }
+        val existingChapterMap = currentPlan?.plannedChapters.orEmpty().associateBy { it.chapterId }
+        val alreadyTargetedTopicIds = currentPlan?.plannedChapters.orEmpty()
+            .flatMap { it.targetTopicIds }
+            .toSet()
+
+        val subjectMap = state.subjects.associateBy { it.id }
+        val topicsByChapter = state.topics.groupBy { it.chapterId }
+
+        val candidateInputs = state.chapters
+            .filter { !it.isCompleted }
+            .mapNotNull { ch ->
+                val sub = subjectMap[ch.subjectId] ?: return@mapNotNull null
+                val allTopics = topicsByChapter[ch.id].orEmpty()
+                val remainingTopics = allTopics.filter {
+                    !it.isCompleted && it.id !in alreadyTargetedTopicIds
+                }
+                if (allTopics.isNotEmpty() && remainingTopics.isEmpty()) {
+                    return@mapNotNull null
+                }
+                if (allTopics.isEmpty() && ch.id in existingChapterMap) {
+                    return@mapNotNull null
+                }
+                StudyHubAiRepository.PlannerChapterInput(
+                    chapterId = ch.id,
+                    subjectNameBn = sub.nameBn,
+                    paperLabel = sub.paperLabel,
+                    chapterNumber = ch.chapterNumber,
+                    chapterTitleBn = ch.titleBn,
+                    priorityLabel = ch.priorityLevel.labelBn,
+                    isBookmarked = ch.isBookmarked,
+                    pendingTopics = remainingTopics.map { it.titleBn },
+                    totalTopicsCount = allTopics.size,
+                    pendingTopicItems = remainingTopics.map {
+                        StudyHubAiRepository.PlannerTopicInput(it.id, it.titleBn)
+                    },
+                )
+            }
+
+        if (candidateInputs.isEmpty()) {
+            dailyTargetPlannerState.value = dailyTargetPlannerState.value.copy(
+                extraErrorMessage = "যোগ করার মতো আর কোনো অসমাপ্ত অধ্যায় বা টপিক বাকি নেই!",
+            )
+            return
+        }
+
+        val clampedExtraMin = extraMinutes.coerceIn(30, 240)
+        if (!state.aiModeStatus.isAiActive) {
+            // Smart offline extra fallback so the button still works smoothly offline.
+            val fullyTargetedChapterIds = state.chapters.filter { ch ->
+                val allTopics = topicsByChapter[ch.id].orEmpty()
+                ch.isCompleted ||
+                    (allTopics.isEmpty() && ch.id in existingChapterMap) ||
+                    (allTopics.isNotEmpty() && allTopics.none { !it.isCompleted && it.id !in alreadyTargetedTopicIds })
+            }.map { it.id }.toSet()
+
+            val offlineExtra = GuidanceEngine.computeDailyGuidance(
+                subjects = state.subjects,
+                chapters = state.chapters,
+                topics = state.topics,
+                intensity = if (clampedExtraMin <= 60) DailyIntensity.LIGHT else DailyIntensity.BALANCED,
+                targetDays = null,
+                excludedChapterIds = fullyTargetedChapterIds,
+                excludedTopicIds = alreadyTargetedTopicIds,
+            )
+            val newItems = offlineExtra.recommendations.map { rec ->
+                AiPlannedChapterItem(
+                    chapterId = rec.chapterId,
+                    allocatedMinutes = (clampedExtraMin / maxOf(1, offlineExtra.recommendations.size)).coerceIn(20, 120),
+                    reasonBn = "অতিরিক্ত পড়া • ${rec.reasonBn}",
+                    topicTitles = rec.targetTopics.map { it.titleBn },
+                    targetTopicIds = rec.targetTopics.mapNotNull { it.topicId },
+                    isManuallyAdded = false,
+                )
+            }
+            if (newItems.isEmpty()) {
+                dailyTargetPlannerState.value = dailyTargetPlannerState.value.copy(
+                    extraErrorMessage = "নতুন পড়া পাওয়া যায়নি।",
+                )
+                return
+            }
+            viewModelScope.launch {
+                mergeAndSaveExtraItems(
+                    scope = scope,
+                    todayKey = todayKey,
+                    extraMinutes = clampedExtraMin,
+                    newItems = newItems,
+                    markAsAi = currentPlan?.isAiPlanned ?: false,
+                    assistantReply = null,
+                )
+                onSuccess()
+            }
+            return
+        }
+
+        extraStudyJob?.cancel()
+        dailyTargetPlannerState.value = dailyTargetPlannerState.value.copy(
+            isGeneratingExtra = true,
+            extraErrorMessage = null,
+        )
+
+        val config = currentAiRuntimeConfig(state.preferences)
+        extraStudyJob = viewModelScope.launch {
+            try {
+                val result = aiRepository.generateDailyTargetPlan(
+                    uidScope = scope,
+                    dateKey = todayKey,
+                    dailyMinutes = clampedExtraMin,
+                    availableChapters = candidateInputs,
+                    chatHistory = emptyList(),
+                    userInstruction = customInstruction?.trim()?.ifBlank { null },
+                    forceRefresh = true,
+                    isExtraStudyAppend = true,
+                    runtimeConfig = config,
+                )
+                refreshCacheCounter()
+                mergeAndSaveExtraItems(
+                    scope = scope,
+                    todayKey = todayKey,
+                    extraMinutes = clampedExtraMin,
+                    newItems = result.plan.plannedChapters,
+                    markAsAi = true,
+                    assistantReply = result.assistantReplyBn,
+                )
+                dailyTargetPlannerState.value = dailyTargetPlannerState.value.copy(
+                    isGeneratingExtra = false,
+                    extraErrorMessage = null,
+                )
+                onSuccess()
+            } catch (e: Exception) {
+                dailyTargetPlannerState.value = dailyTargetPlannerState.value.copy(
+                    isGeneratingExtra = false,
+                    extraErrorMessage = e.message ?: "অতিরিক্ত পড়া যোগ করা যায়নি।",
+                )
+            }
+        }
+    }
+
+    fun appendManualExtraStudyItems(
+        wholeChapterIds: Set<Long>,
+        topicIdsByChapter: Map<Long, List<Long>>,
+    ) {
+        val state = uiState.value
+        val todayKey = GuidanceEngine.todayDateKey()
+        val scope = activeCacheScope(state.authUser)
+        val currentPlan = dailyTargetPlannerState.value.activePlan?.takeIf { it.dateKey == todayKey }
+        val chaptersById = state.chapters.associateBy { it.id }
+        val topicsByChapter = state.topics.groupBy { it.chapterId }
+
+        val targetChapterIds = (wholeChapterIds + topicIdsByChapter.keys).distinct()
+        val newItems = targetChapterIds.mapNotNull { chId ->
+            val ch = chaptersById[chId] ?: return@mapNotNull null
+            val allTopics = topicsByChapter[chId].orEmpty()
+            val explicitTopicIds = topicIdsByChapter[chId].orEmpty().distinct()
+            val chosenTopics = if (explicitTopicIds.isNotEmpty()) {
+                allTopics.filter { it.id in explicitTopicIds }
+            } else {
+                allTopics.filter { !it.isCompleted }
+            }
+            AiPlannedChapterItem(
+                chapterId = ch.id,
+                allocatedMinutes = maxOf(20, chosenTopics.size * 15).coerceIn(20, 120),
+                reasonBn = "আপনার নিজস্ব অতিরিক্ত লক্ষ্য হিসেবে যোগ করা হয়েছে",
+                topicTitles = chosenTopics.map { it.titleBn },
+                targetTopicIds = chosenTopics.map { it.id },
+                isManuallyAdded = true,
+            )
+        }
+        if (newItems.isEmpty()) return
+
+        viewModelScope.launch {
+            mergeAndSaveExtraItems(
+                scope = scope,
+                todayKey = todayKey,
+                extraMinutes = newItems.sumOf { it.allocatedMinutes },
+                newItems = newItems,
+                markAsAi = currentPlan?.isAiPlanned ?: false,
+                assistantReply = null,
+            )
+        }
+    }
+
+    private suspend fun mergeAndSaveExtraItems(
+        scope: String,
+        todayKey: String,
+        extraMinutes: Int,
+        newItems: List<AiPlannedChapterItem>,
+        markAsAi: Boolean,
+        assistantReply: String?,
+    ) {
+        dailyLockMutex.withLock {
+            val basePlan = withContext(Dispatchers.IO) {
+                ensureTodayLockedPlanLocked(scopeOverride = scope)?.takeIf { it.dateKey == todayKey }
+            } ?: dailyTargetPlannerState.value.activePlan?.takeIf { it.dateKey == todayKey }
+            val updatedPlan = GuidanceEngine.mergeExtraItemsIntoLockedPlan(
+                todayKey = todayKey,
+                basePlan = basePlan,
+                extraMinutes = extraMinutes,
+                newItems = newItems,
+                markAsAi = markAsAi,
+            )
+            withContext(Dispatchers.IO) {
+                aiRepository.saveActiveDailyPlan(scope, updatedPlan)
+            }
+
+            val updatedMessages = if (!assistantReply.isNullOrBlank()) {
+                dailyTargetPlannerState.value.chatMessages + DailyPlannerChatMessage(
+                    id = "ai_extra_${System.currentTimeMillis()}",
+                    isUser = false,
+                    text = "অতিরিক্ত পড়া যোগ হয়েছে: $assistantReply",
+                )
+            } else {
+                dailyTargetPlannerState.value.chatMessages
+            }
+
+            dailyTargetPlannerState.value = dailyTargetPlannerState.value.copy(
+                activePlan = updatedPlan,
+                chatMessages = updatedMessages,
+                extraErrorMessage = null,
+            )
+        }
+    }
+
+    private suspend fun ensureTodayLockedPlanLocked(
+        scopeOverride: String? = null,
+        subjectsOverride: List<SubjectEntity>? = null,
+        chaptersOverride: List<ChapterEntity>? = null,
+        topicsOverride: List<SyllabusTopicEntity>? = null,
+        prefsOverride: StudyPreferencesData? = null,
+    ): AiDailyTargetPlan? {
+        val todayKey = GuidanceEngine.todayDateKey()
+        val current = dailyTargetPlannerState.value.activePlan
+        if (current != null && current.dateKey == todayKey) {
+            return current
+        }
+
+        val scope = scopeOverride ?: activeCacheScope(authUserFlow.value)
+        val savedPlan = withContext(Dispatchers.IO) {
+            aiRepository.loadActiveDailyPlanWithGuestFallback(scope, todayKey)
+        }
+        if (savedPlan != null) {
+            dailyTargetPlannerState.value = dailyTargetPlannerState.value.copy(
+                activePlan = savedPlan,
+            )
+            return savedPlan
+        }
+
+        val subjects = subjectsOverride ?: withContext(Dispatchers.IO) { dao.getAllSubjectsOnce() }
+        val chapters = chaptersOverride ?: withContext(Dispatchers.IO) { dao.getAllChaptersOnce() }
+        if (subjects.isEmpty() || chapters.isEmpty()) return null
+        val topics = topicsOverride ?: withContext(Dispatchers.IO) { dao.getAllTopicsOnce() }
+        val prefs = prefsOverride ?: uiState.value.preferences
+
+        val offlineGuidance = GuidanceEngine.computeDailyGuidance(
+            subjects = subjects,
+            chapters = chapters,
+            topics = topics,
+            intensity = prefs.dailyIntensity,
+            targetDays = prefs.targetDays,
+        )
+        if (offlineGuidance.recommendations.isEmpty()) return null
+
+        val lockedOfflinePlan = GuidanceEngine.buildOfflineLockedPlan(
+            dateKey = todayKey,
+            dailyMinutes = prefs.dailyStudyMinutes ?: 120,
+            guidance = offlineGuidance,
+        )
+        withContext(Dispatchers.IO) {
+            aiRepository.saveActiveDailyPlan(scope, lockedOfflinePlan)
+        }
+        dailyTargetPlannerState.value = dailyTargetPlannerState.value.copy(
+            activePlan = lockedOfflinePlan,
+        )
+        return lockedOfflinePlan
+    }
+
+    private suspend fun ensureTodayLockedPlanBeforeMutation() {
+        dailyLockMutex.withLock {
+            ensureTodayLockedPlanLocked()
+        }
+    }
+
+    private suspend fun clearNonAiLockedPlanIfActive() {
+        val scope = activeCacheScope()
+        dailyLockMutex.withLock {
+            val current = dailyTargetPlannerState.value.activePlan ?: return@withLock
+            if (!current.isAiPlanned) {
+                withContext(Dispatchers.IO) {
+                    aiRepository.clearActiveDailyPlan(scope)
+                }
+                dailyTargetPlannerState.value = dailyTargetPlannerState.value.copy(activePlan = null)
+                ensureTodayLockedPlanLocked(scopeOverride = scope)
+            }
+        }
     }
 }
 
