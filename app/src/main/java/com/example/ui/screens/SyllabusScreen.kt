@@ -73,6 +73,7 @@ import com.example.ui.components.StudyInfoDialog
 import com.example.ui.components.VerificationBadge
 import com.example.ui.components.studyCardBorder
 import com.example.ui.components.studyCardColors
+import com.example.ui.components.studyCardContainerColor
 import com.example.ui.components.studyCardGlow
 
 private enum class SyllabusVerifyFilter(val labelBn: String) {
@@ -118,8 +119,12 @@ fun SyllabusScreen(
     var topicToDelete by remember { mutableStateOf<SyllabusTopicEntity?>(null) }
     var showInfoDialog by remember { mutableStateOf(false) }
 
-    val selectedSubject = uiState.subjects.firstOrNull { it.id == selectedSubjectId }
-    val selectedChapter = subjectChapters.firstOrNull { it.id == selectedChapterId }
+    val selectedSubject = remember(uiState.subjects, selectedSubjectId) {
+        uiState.subjects.firstOrNull { it.id == selectedSubjectId }
+    }
+    val selectedChapter = remember(subjectChapters, selectedChapterId) {
+        subjectChapters.firstOrNull { it.id == selectedChapterId }
+    }
 
     val chapterTopics = remember(uiState.topics, selectedChapterId, verifyFilter) {
         val cid = selectedChapterId ?: return@remember emptyList()
@@ -152,7 +157,7 @@ fun SyllabusScreen(
             .navigationBarsPadding()
             .testTag("syllabus_screen"),
     ) {
-        item {
+        item(key = "syllabus_header", contentType = "header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -170,9 +175,13 @@ fun SyllabusScreen(
             }
         }
 
-        item {
+        item(key = "syllabus_subject_chips", contentType = "subject_chips") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(uiState.subjects, key = { it.id }) { sub ->
+                items(
+                    items = uiState.subjects,
+                    key = { it.id },
+                    contentType = { "subject_chip" },
+                ) { sub ->
                     SelectableChoiceChip(
                         label = "${sub.nameBn} (${sub.paperLabel})",
                         selected = sub.id == selectedSubjectId,
@@ -183,9 +192,13 @@ fun SyllabusScreen(
         }
 
         if (subjectChapters.isNotEmpty()) {
-            item {
+            item(key = "syllabus_chapter_chips", contentType = "chapter_chips") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(subjectChapters, key = { it.id }) { ch ->
+                    items(
+                        items = subjectChapters,
+                        key = { it.id },
+                        contentType = { "chapter_chip" },
+                    ) { ch ->
                         SelectableChoiceChip(
                             label = "অধ্যায় ${GuidanceEngine.toBanglaDigits(ch.chapterNumber)}: ${ch.titleBn}",
                             selected = ch.id == selectedChapterId,
@@ -197,7 +210,7 @@ fun SyllabusScreen(
         }
 
         if (selectedSubject != null && selectedChapter != null) {
-            item {
+            item(key = "syllabus_topic_modal_btn", contentType = "actions") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(
                         onClick = { showTopicModal = true },
@@ -212,7 +225,7 @@ fun SyllabusScreen(
                 }
             }
 
-            item {
+            item(key = "syllabus_ai_draft_card", contentType = "ai_draft_card") {
                 Card(
                     shape = RoundedCornerShape(18.dp),
                     colors = studyCardColors(),
@@ -268,7 +281,8 @@ fun SyllabusScreen(
                                     syllabusDraftState.data.forEach { d ->
                                         Surface(
                                             shape = RoundedCornerShape(12.dp),
-                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                            color = studyCardContainerColor(MaterialTheme.colorScheme.surface),
+                                            border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.outlineVariant),
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .clip(RoundedCornerShape(12.dp))
@@ -309,7 +323,7 @@ fun SyllabusScreen(
                 }
             }
 
-            item {
+            item(key = "syllabus_verify_filter", contentType = "filter_row") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     SyllabusVerifyFilter.entries.forEach { filter ->
                         SelectableChoiceChip(
@@ -322,7 +336,7 @@ fun SyllabusScreen(
             }
 
             if (chapterTopics.isEmpty()) {
-                item {
+                item(key = "syllabus_topics_empty", contentType = "empty") {
                     EmptyStateCard(
                         icon = Icons.Filled.ListAlt,
                         title = "এই অধ্যায়ে টপিক পাওয়া যায়নি",
@@ -330,11 +344,15 @@ fun SyllabusScreen(
                     )
                 }
             } else {
-                items(chapterTopics, key = { it.id }) { topic ->
+                items(
+                    items = chapterTopics,
+                    key = { it.id },
+                    contentType = { "syllabus_topic" },
+                ) { topic ->
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        color = studyCardContainerColor(MaterialTheme.colorScheme.surface),
+                        border = studyCardBorder(),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(

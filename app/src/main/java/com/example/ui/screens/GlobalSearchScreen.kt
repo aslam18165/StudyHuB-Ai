@@ -158,7 +158,7 @@ fun GlobalSearchScreen(
             .navigationBarsPadding()
             .testTag("global_search_screen"),
     ) {
-        item {
+        item(key = "global_search_header", contentType = "header") {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 BackNavigationButton(onClick = onBack)
                 Text(
@@ -169,7 +169,7 @@ fun GlobalSearchScreen(
             }
         }
 
-        item {
+        item(key = "global_search_input", contentType = "search_bar") {
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
@@ -183,10 +183,13 @@ fun GlobalSearchScreen(
             )
         }
 
-        item {
+        item(key = "global_search_categories", contentType = "filter_bar") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(SearchCategory.entries.size) { idx ->
-                    val cat = SearchCategory.entries[idx]
+                items(
+                    items = SearchCategory.entries,
+                    key = { it.name },
+                    contentType = { "search_cat_chip" },
+                ) { cat ->
                     SelectableChoiceChip(
                         label = cat.labelBn,
                         selected = category == cat,
@@ -197,7 +200,7 @@ fun GlobalSearchScreen(
         }
 
         if (query.isBlank()) {
-            item {
+            item(key = "global_search_prompt_empty", contentType = "empty_card") {
                 EmptyStateCard(
                     icon = Icons.Filled.Search,
                     title = "খুঁজতে টাইপ করা শুরু করুন",
@@ -205,7 +208,7 @@ fun GlobalSearchScreen(
                 )
             }
         } else if (results.isEmpty()) {
-            item {
+            item(key = "global_search_no_results", contentType = "empty_card") {
                 EmptyStateCard(
                     icon = Icons.Filled.Search,
                     title = "কোনো মিল পাওয়া যায়নি",
@@ -213,7 +216,7 @@ fun GlobalSearchScreen(
                 )
             }
         } else {
-            items(results, key = { it.key }) { row ->
+            items(results, key = { it.key }, contentType = { "search_result" }) { row ->
                 Card(
                     onClick = {
                         if (row.openPractice) onOpenPractice(row.chapterId) else onOpenChapter(row.chapterId)

@@ -109,7 +109,7 @@ fun CustomizeUiScreen(
             .navigationBarsPadding()
             .testTag("customize_ui_screen"),
     ) {
-        item {
+        item(key = "customize_header", contentType = "header") {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -149,18 +149,18 @@ fun CustomizeUiScreen(
             }
         }
 
-        item {
+        item(key = "customize_preview", contentType = "preview_stage") {
             LiveUiPreviewStage(effects = effects)
         }
 
-        item {
+        item(key = "customize_transparency", contentType = "transparency_card") {
             CardTransparencyControlCard(
                 effects = effects,
                 onTransparencyChange = { viewModel.setCardTransparency(it) },
             )
         }
 
-        item {
+        item(key = "customize_presets", contentType = "preset_carousel") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -185,7 +185,11 @@ fun CustomizeUiScreen(
                     }
                 }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(SELECTABLE_PRESETS, key = { it.name }) { preset ->
+                    items(
+                        items = SELECTABLE_PRESETS,
+                        key = { it.name },
+                        contentType = { "preset_card" },
+                    ) { preset ->
                         val selected = effects.preset == preset
                         val cfg = UiEffectSettings.forPreset(preset)
                         val swatches = lightingPaletteSwatches(
@@ -206,7 +210,7 @@ fun CustomizeUiScreen(
                                 MaterialTheme.colorScheme.onSurface
                             },
                             border = if (selected) {
-                                BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                                BorderStroke(1.4.dp, MaterialTheme.colorScheme.primary)
                             } else {
                                 studyCardBorder(effects)
                             },
@@ -257,7 +261,7 @@ fun CustomizeUiScreen(
             }
         }
 
-        item {
+        item(key = "customize_palette", contentType = "palette_card") {
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = studyCardColors(effects = effects),
@@ -290,7 +294,10 @@ fun CustomizeUiScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
                                 contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+                                border = BorderStroke(
+                                    width = if (selected) 1.4.dp else 0.85.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                ),
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .clip(RoundedCornerShape(12.dp))
@@ -328,7 +335,7 @@ fun CustomizeUiScreen(
             }
         }
 
-        item {
+        item(key = "customize_effects", contentType = "toggles_card") {
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = studyCardColors(effects = effects),
@@ -379,7 +386,7 @@ fun CustomizeUiScreen(
             }
         }
 
-        item {
+        item(key = "customize_sliders", contentType = "sliders_card") {
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = studyCardColors(effects = effects),
@@ -550,7 +557,7 @@ private fun LiveUiPreviewStage(effects: UiEffectSettings) {
                                 .height(7.dp)
                                 .clip(CircleShape),
                             color = MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f),
                             strokeCap = StrokeCap.Round,
                         )
                         val textMerge = LocalStudyTextMerge.current
@@ -693,7 +700,7 @@ private fun CardTransparencyControlCard(
                             MaterialTheme.colorScheme.onSurface
                         },
                         border = BorderStroke(
-                            width = 1.dp,
+                            width = if (isSelected) 1.4.dp else 0.85.dp,
                             color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                         ),
                         modifier = Modifier

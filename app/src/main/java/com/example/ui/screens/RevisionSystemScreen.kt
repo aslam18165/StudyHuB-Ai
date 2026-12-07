@@ -222,6 +222,13 @@ fun RevisionSystemScreen(
         selectedSubjectId?.let { subjectsById[it] }
             ?: activeChapterForAi?.let { subjectsById[it.subjectId] }
     }
+    val displayedSubjects = remember(uiState.subjects, selectedSubjectId) {
+        if (selectedSubjectId != null) {
+            uiState.subjects.filter { it.id == selectedSubjectId }
+        } else {
+            uiState.subjects
+        }
+    }
 
     LazyColumn(
         state = listState,
@@ -238,7 +245,7 @@ fun RevisionSystemScreen(
             .testTag("revision_system_screen"),
     ) {
         // Header
-        item(key = "revision_header") {
+        item(key = "revision_header", contentType = "header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -282,7 +289,7 @@ fun RevisionSystemScreen(
         }
 
         // Overview Stats Card
-        item(key = "revision_summary_stats") {
+        item(key = "revision_summary_stats", contentType = "summary_stats") {
             val revisedFraction = if (totalChapters > 0) {
                 revisedChaptersCount.toFloat() / totalChapters.toFloat()
             } else {
@@ -342,7 +349,7 @@ fun RevisionSystemScreen(
                             .height(8.dp)
                             .clip(CircleShape),
                         color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f),
                         strokeCap = StrokeCap.Round,
                     )
 
@@ -377,7 +384,7 @@ fun RevisionSystemScreen(
         }
 
         // Scope Mode Toggle (অধ্যায়ভিত্তিক vs বই ভিত্তিক)
-        item(key = "revision_scope_toggle") {
+        item(key = "revision_scope_toggle", contentType = "scope_toggle") {
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = studyCardContainerColor(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)),
@@ -460,14 +467,14 @@ fun RevisionSystemScreen(
 
         // Book Filter Strip
         if (uiState.subjects.isNotEmpty()) {
-            item(key = "revision_book_filter") {
+            item(key = "revision_book_filter", contentType = "filter_bar") {
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("revision_book_filter_row"),
                 ) {
-                    item(key = "book_all") {
+                    item(key = "book_all", contentType = "book_filter_chip") {
                         SelectableChoiceChip(
                             label = "সব বই",
                             selected = selectedSubjectId == null,
@@ -475,7 +482,11 @@ fun RevisionSystemScreen(
                             modifier = Modifier.testTag("revision_book_all"),
                         )
                     }
-                    items(uiState.subjects, key = { "book_chip_${it.id}" }) { subject ->
+                    items(
+                        items = uiState.subjects,
+                        key = { "book_chip_${it.id}" },
+                        contentType = { "book_filter_chip" },
+                    ) { subject ->
                         SelectableChoiceChip(
                             label = "${subject.nameBn} (${subject.paperLabel})",
                             selected = selectedSubjectId == subject.id,
@@ -488,7 +499,7 @@ fun RevisionSystemScreen(
         }
 
         // Contextual AI Suggestion Bar for Revision
-        item(key = "revision_contextual_ai_suggestion") {
+        item(key = "revision_contextual_ai_suggestion", contentType = "ai_suggestion") {
             val revScopeId = selectedSubjectId ?: -1L
             val revSugState = uiState.suggestionStateFor(AiSuggestionSurface.REVISION, scopeId = revScopeId)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -539,7 +550,7 @@ fun RevisionSystemScreen(
         }
 
         // AI Revision Assistant Card (adapts to Chapter-wise or Book-wise mode)
-        item(key = "revision_ai_assistant_card") {
+        item(key = "revision_ai_assistant_card", contentType = "ai_assistant") {
             val targetScopeLabel = when (scopeMode) {
                 RevisionScopeMode.CHAPTER_WISE -> {
                     activeChapterForAi?.let { ch ->
@@ -583,7 +594,7 @@ fun RevisionSystemScreen(
 
         // Content List: Chapter-wise vs Book-wise
         if (scopeMode == RevisionScopeMode.CHAPTER_WISE) {
-            item(key = "chapter_revision_filter_header") {
+            item(key = "chapter_revision_filter_header", contentType = "section_header") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SectionHeaderRow(
                         icon = Icons.Filled.History,
@@ -594,7 +605,11 @@ fun RevisionSystemScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        items(ChapterRevisionFilter.entries, key = { it.name }) { filter ->
+                        items(
+                            items = ChapterRevisionFilter.entries,
+                            key = { it.name },
+                            contentType = { "chapter_filter_chip" },
+                        ) { filter ->
                             SelectableChoiceChip(
                                 label = filter.labelBn,
                                 selected = chapterFilter == filter,
@@ -607,7 +622,7 @@ fun RevisionSystemScreen(
             }
 
             if (displayedChapters.isEmpty()) {
-                item(key = "empty_revision_chapters") {
+                item(key = "empty_revision_chapters", contentType = "empty_card") {
                     EmptyStateCard(
                         icon = Icons.Filled.Layers,
                         title = "এই ফিল্টারে কোনো অধ্যায় নেই",
@@ -625,16 +640,18 @@ fun RevisionSystemScreen(
                     val chTopics = topicsByChapter[chapter.id].orEmpty()
                     val chCards = flashcardsByChapter[chapter.id].orEmpty()
                     val chQuestions = questionsByChapter[chapter.id].orEmpty()
+                    val completedTopicsCount = remember(chTopics) { chTopics.count { it.isCompleted } }
+                    val needsRevisionQuestionsCount = remember(chQuestions) { chQuestions.count { it.needsRevision } }
                     val isSelectedForAi = activeChapterForAi?.id == chapter.id
 
                     ChapterRevisionCard(
                         chapter = chapter,
                         subject = subject,
                         record = record,
-                        completedTopicCount = chTopics.count { it.isCompleted },
+                        completedTopicCount = completedTopicsCount,
                         totalTopicCount = chTopics.size,
                         flashcardCount = chCards.size,
-                        needsRevisionQuestionCount = chQuestions.count { it.needsRevision },
+                        needsRevisionQuestionCount = needsRevisionQuestionsCount,
                         isSelectedForAi = isSelectedForAi,
                         onLogRevision = { conf -> viewModel.recordChapterRevision(chapter.id, conf) },
                         onResetRevision = { viewModel.clearChapterRevision(chapter.id) },
@@ -655,7 +672,7 @@ fun RevisionSystemScreen(
                 }
             }
         } else {
-            item(key = "book_revision_header") {
+            item(key = "book_revision_header", contentType = "section_header") {
                 SectionHeaderRow(
                     icon = Icons.Filled.MenuBook,
                     title = "বই ভিত্তিক রিভিশন অগ্রগতি",
@@ -663,14 +680,8 @@ fun RevisionSystemScreen(
                 )
             }
 
-            val displayedSubjects = if (selectedSubjectId != null) {
-                uiState.subjects.filter { it.id == selectedSubjectId }
-            } else {
-                uiState.subjects
-            }
-
             if (displayedSubjects.isEmpty()) {
-                item(key = "empty_revision_books") {
+                item(key = "empty_revision_books", contentType = "empty_card") {
                     EmptyStateCard(
                         icon = Icons.AutoMirrored.Filled.MenuBook,
                         title = "কোনো বই পাওয়া যায়নি",
@@ -684,17 +695,27 @@ fun RevisionSystemScreen(
                     contentType = { "revision_book_card" },
                 ) { subject ->
                     val bookChapters = chaptersBySubject[subject.id].orEmpty()
-                    val revisedCount = bookChapters.count { (uiState.revisionRecords[it.id]?.revisionCount ?: 0) > 0 }
-                    val weakCount = bookChapters.count {
-                        uiState.revisionRecords[it.id]?.confidence == RevisionConfidence.NEEDS_WORK
+                    val revisedCount = remember(bookChapters, uiState.revisionRecords) {
+                        bookChapters.count { (uiState.revisionRecords[it.id]?.revisionCount ?: 0) > 0 }
                     }
-                    val masteredCount = bookChapters.count {
-                        uiState.revisionRecords[it.id]?.confidence == RevisionConfidence.MASTERED
+                    val weakCount = remember(bookChapters, uiState.revisionRecords) {
+                        bookChapters.count {
+                            uiState.revisionRecords[it.id]?.confidence == RevisionConfidence.NEEDS_WORK
+                        }
                     }
-                    val weakQuestionsCount = bookChapters.sumOf { ch ->
-                        questionsByChapter[ch.id].orEmpty().count { it.needsRevision }
+                    val masteredCount = remember(bookChapters, uiState.revisionRecords) {
+                        bookChapters.count {
+                            uiState.revisionRecords[it.id]?.confidence == RevisionConfidence.MASTERED
+                        }
                     }
-                    val notesCount = bookChapters.count { it.noteText.isNotBlank() }
+                    val weakQuestionsCount = remember(bookChapters, questionsByChapter) {
+                        bookChapters.sumOf { ch ->
+                            questionsByChapter[ch.id].orEmpty().count { it.needsRevision }
+                        }
+                    }
+                    val notesCount = remember(bookChapters) {
+                        bookChapters.count { it.noteText.isNotBlank() }
+                    }
 
                     BookRevisionCard(
                         subject = subject,
@@ -819,10 +840,8 @@ private fun RevisionAiAssistantCard(
 
     Card(
         shape = RoundedCornerShape(18.dp),
-        colors = studyCardColors(
-            baseColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.24f),
-        ),
-        border = studyCardBorder(),
+        colors = studyCardColors(),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.34f)),
         modifier = Modifier
             .fillMaxWidth()
             .studyCardGlow(18.dp)
@@ -929,7 +948,11 @@ private fun RevisionAiAssistantCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        items(availableChapters, key = { "ai_pick_${it.id}" }) { ch ->
+                        items(
+                            items = availableChapters,
+                            key = { "ai_pick_${it.id}" },
+                            contentType = { "ai_pick_chapter_chip" },
+                        ) { ch ->
                             SelectableChoiceChip(
                                 label = "${GuidanceEngine.toBanglaDigits(ch.chapterNumber)}. ${ch.titleBn}",
                                 selected = ch.id == selectedChapterId,
@@ -1664,7 +1687,7 @@ private fun BookRevisionCard(
                     .height(8.dp)
                     .clip(CircleShape),
                 color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f),
                 strokeCap = StrokeCap.Round,
             )
 

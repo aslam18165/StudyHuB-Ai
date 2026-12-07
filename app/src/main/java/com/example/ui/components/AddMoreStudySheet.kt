@@ -117,6 +117,7 @@ fun AddMoreStudySheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -212,7 +213,11 @@ fun AddMoreStudySheet(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(EXTRA_QUICK_PROMPTS) { prompt ->
+                                items(
+                                    items = EXTRA_QUICK_PROMPTS,
+                                    key = { it },
+                                    contentType = { "extra_prompt_chip" },
+                                ) { prompt ->
                                     SelectableChoiceChip(
                                         label = prompt,
                                         selected = customInstruction == prompt,
@@ -306,14 +311,18 @@ fun AddMoreStudySheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    item {
+                    item(key = "all_subjects_chip", contentType = "subject_chip") {
                         SelectableChoiceChip(
                             label = "সব বিষয়",
                             selected = selectedSubjectId == null,
                             onClick = { selectedSubjectId = null },
                         )
                     }
-                    items(uiState.subjects, key = { it.id }) { sub ->
+                    items(
+                        items = uiState.subjects,
+                        key = { it.id },
+                        contentType = { "subject_chip" },
+                    ) { sub ->
                         SelectableChoiceChip(
                             label = "${sub.nameBn} (${sub.paperLabel})",
                             selected = selectedSubjectId == sub.id,
@@ -336,9 +345,15 @@ fun AddMoreStudySheet(
                             .fillMaxWidth()
                             .heightIn(max = 360.dp),
                     ) {
-                        items(incompleteChapters, key = { it.id }) { ch ->
+                        items(
+                            items = incompleteChapters,
+                            key = { it.id },
+                            contentType = { "manual_chapter_item" },
+                        ) { ch ->
                             val sub = subjectsById[ch.subjectId]
-                            val pendingTopics = topicsByChapter[ch.id].orEmpty().filter { !it.isCompleted }
+                            val pendingTopics = remember(topicsByChapter, ch.id) {
+                                topicsByChapter[ch.id].orEmpty().filter { !it.isCompleted }
+                            }
                             val isExpanded = expandedChapterIds[ch.id] == true
                             val isWholeSelected = selectedWholeChapterIds[ch.id] == true
                             val chosenTopicsInCh = pendingTopics.count { selectedTopicIds.containsKey(it.id) }

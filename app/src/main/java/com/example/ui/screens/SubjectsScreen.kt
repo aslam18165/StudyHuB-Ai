@@ -113,10 +113,13 @@ fun SubjectsScreen(
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { showAddDialog = true },
+                shape = RoundedCornerShape(18.dp),
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
                 icon = { Icon(Icons.Filled.Add, contentDescription = null) },
                 text = { Text("নতুন বিষয়") },
                 modifier = Modifier
-                    .padding(bottom = bottomContentPadding - 16.dp)
+                    .padding(bottom = maxOf(0.dp, bottomContentPadding - 16.dp))
                     .testTag("add_subject_fab"),
             )
         },
@@ -200,7 +203,7 @@ fun SubjectsScreen(
                 item(key = "subjects_filters_and_ai", contentType = "filter_bar") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(SUBJECT_FILTERS, key = { it }) { filter ->
+                            items(SUBJECT_FILTERS, key = { it }, contentType = { "subject_filter_chip" }) { filter ->
                                 SelectableChoiceChip(
                                     label = filter,
                                     selected = selectedFilter == filter,
@@ -346,7 +349,8 @@ private fun SubjectCardItem(
                         PaperBadge(label = sub.paperLabel)
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                            border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.outlineVariant),
                         ) {
                             Text(
                                 text = "কোড: ${sub.codeLabel}",

@@ -70,7 +70,7 @@ val StudyHubShapes = Shapes(
 @Composable
 fun StudyHubTheme(
     themeMode: ThemeMode,
-    materialThemeStyle: MaterialThemeStyle = MaterialThemeStyle.MATERIAL_YOU,
+    materialThemeStyle: MaterialThemeStyle = MaterialThemeStyle.CUSTOM_ACCENT,
     colorPreset: ThemeColorPreset,
     uiEffects: UiEffectSettings = UiEffectSettings(),
     textMergeMode: TextMergeMode = TextMergeMode.OFF,
@@ -88,7 +88,7 @@ fun StudyHubTheme(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
             } else {
-                if (isDark) Material3ClassicDarkScheme else Material3ClassicLightScheme
+                if (isDark) EmeraldDarkScheme else EmeraldLightScheme
             }
         }
         MaterialThemeStyle.MATERIAL_3_CLASSIC -> {
@@ -99,7 +99,7 @@ fun StudyHubTheme(
         }
         MaterialThemeStyle.CUSTOM_ACCENT -> {
             val effectivePreset = if (colorPreset == ThemeColorPreset.DYNAMIC) {
-                ThemeColorPreset.INDIGO
+                ThemeColorPreset.EMERALD
             } else {
                 colorPreset
             }

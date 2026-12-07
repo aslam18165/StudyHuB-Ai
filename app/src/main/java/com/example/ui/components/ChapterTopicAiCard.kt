@@ -40,6 +40,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -90,10 +91,8 @@ fun ChapterTopicAiCard(
 
     Card(
         shape = RoundedCornerShape(18.dp),
-        colors = studyCardColors(
-            baseColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.28f),
-        ),
-        border = studyCardBorder(),
+        colors = studyCardColors(),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)),
         modifier = Modifier
             .fillMaxWidth()
             .studyCardGlow(18.dp)
@@ -135,8 +134,8 @@ fun ChapterTopicAiCard(
                 Surface(
                     onClick = { showModeControls = !showModeControls },
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.8f),
+                    border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .testTag("topic_ai_mode_toggle_chip"),
@@ -172,8 +171,8 @@ fun ChapterTopicAiCard(
             AnimatedVisibility(visible = showModeControls) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    color = studyCardContainerColor(MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("topic_ai_inline_mode_panel"),
@@ -420,9 +419,9 @@ fun ChapterTopicAiCard(
                                 val canImprove = review.suggestedSubtopicsText.isNotBlank()
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.surface,
+                                    color = studyCardContainerColor(MaterialTheme.colorScheme.surface),
                                     border = BorderStroke(
-                                        width = if (review.applyUpdate) 1.5.dp else 1.dp,
+                                        width = if (review.applyUpdate) 1.4.dp else 0.85.dp,
                                         color = if (review.applyUpdate) {
                                             MaterialTheme.colorScheme.primary
                                         } else {
@@ -530,9 +529,9 @@ fun ChapterTopicAiCard(
                             result.missingTopics.forEach { draft ->
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.surface,
+                                    color = studyCardContainerColor(MaterialTheme.colorScheme.surface),
                                     border = BorderStroke(
-                                        width = if (draft.isSelected) 1.5.dp else 1.dp,
+                                        width = if (draft.isSelected) 1.4.dp else 0.85.dp,
                                         color = if (draft.isSelected) {
                                             MaterialTheme.colorScheme.primary
                                         } else {
@@ -582,9 +581,10 @@ fun ChapterTopicAiCard(
                             }
                         }
 
-                        val selectedChangesCount =
+                        val selectedChangesCount = remember(result) {
                             result.existingReviews.count { it.applyUpdate } +
                                 result.missingTopics.count { it.isSelected }
+                        }
 
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),

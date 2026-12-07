@@ -576,7 +576,9 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
                 authUserFlow.value = user
                 authLoading.value = false
                 val scope = activeCacheScope(user)
-                cachedAiCount.value = aiRepository.countCacheForUser(scope)
+                cachedAiCount.value = withContext(Dispatchers.IO) {
+                    aiRepository.countCacheForUser(scope)
+                }
                 val loadedRevisions = withContext(Dispatchers.IO) {
                     val primary = aiRepository.loadRevisionRecords(scope)
                     if (primary.isEmpty() && user != null) {
@@ -846,7 +848,9 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
                 is GoogleAuthManager.SignInResult.Success -> {
                     authUserFlow.value = result.user
                     prefsStore.setPreferOfflineMode(false)
-                    cachedAiCount.value = aiRepository.countCacheForUser(result.user.uid)
+                    cachedAiCount.value = withContext(Dispatchers.IO) {
+                        aiRepository.countCacheForUser(result.user.uid)
+                    }
                     dailyLockMutex.withLock {
                         val todayKey = GuidanceEngine.todayDateKey()
                         val current = dailyTargetPlannerState.value.activePlan
@@ -907,9 +911,12 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun clearMyAiCache() {
-        aiRepository.clearCacheForUser(activeCacheScope())
+        val scope = activeCacheScope()
         cachedAiCount.value = 0
         backupFeedbackState.value = AiTaskState.Success("AI ক্যাশ পরিষ্কার করা হয়েছে।")
+        viewModelScope.launch(Dispatchers.IO) {
+            aiRepository.clearCacheForUser(scope)
+        }
     }
 
     fun refreshApp(showFeedback: Boolean = false) {
@@ -918,7 +925,9 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
             isRefreshingApp.value = true
             aiPingState.value = AiTaskState.Idle
             val scope = activeCacheScope()
-            cachedAiCount.value = aiRepository.countCacheForUser(scope)
+            cachedAiCount.value = withContext(Dispatchers.IO) {
+                aiRepository.countCacheForUser(scope)
+            }
             val revRecords = withContext(Dispatchers.IO) { aiRepository.loadRevisionRecords(scope) }
             val loadedDifficulties = withContext(Dispatchers.IO) { aiRepository.loadSubjectDifficulties(scope) }
             revisionSessionState.value = revisionSessionState.value.copy(records = revRecords)
@@ -1472,7 +1481,10 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun refreshCacheCounter() {
-        cachedAiCount.value = aiRepository.countCacheForUser(activeCacheScope())
+        val scope = activeCacheScope()
+        viewModelScope.launch(Dispatchers.IO) {
+            cachedAiCount.value = aiRepository.countCacheForUser(scope)
+        }
     }
 
     fun onAppCheckTokenUpdated() {

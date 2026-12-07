@@ -125,6 +125,7 @@ import com.example.ui.components.SubjectProgressRingCard
 import com.example.ui.components.WeeklyStreakStripCard
 import com.example.ui.components.studyCardBorder
 import com.example.ui.components.studyCardColors
+import com.example.ui.components.studyCardContainerColor
 import com.example.ui.components.studyCardGlow
 import com.example.ui.theme.LocalStudySemanticColors
 import com.example.ui.theme.LocalStudyTextMerge
@@ -324,7 +325,7 @@ fun HomeScreen(
         }
 
         if (!todayTargetExpanded) {
-            item(key = "today_target_collapsed_summary") {
+            item(key = "today_target_collapsed_summary", contentType = "collapsed_summary") {
                 Card(
                     onClick = { todayTargetExpanded = true },
                     shape = RoundedCornerShape(16.dp),
@@ -374,7 +375,7 @@ fun HomeScreen(
 
         if (todayTargetExpanded) {
             val todaySugState = uiState.suggestionStateFor(AiSuggestionSurface.TODAY_TARGET)
-            item(key = "today_target_ai_suggestion_bar") {
+            item(key = "today_target_ai_suggestion_bar", contentType = "ai_suggestion_bar") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -417,7 +418,7 @@ fun HomeScreen(
 
             when {
                 guidance.recommendations.isEmpty() -> {
-                    item(key = "daily_target_empty_or_all_done") {
+                    item(key = "daily_target_empty_or_all_done", contentType = "empty_card") {
                         EmptyStateCard(
                             icon = Icons.Filled.CheckCircle,
                             title = if (guidance.isAllCompleted) "সব অধ্যায় সম্পন্ন হয়েছে!" else "নতুন প্রস্তাবনা পাওয়া যায়নি",
@@ -430,7 +431,7 @@ fun HomeScreen(
                     }
                 }
                 guidance.isTodayTargetCompleted -> {
-                    item(key = "daily_target_completed_banner") {
+                    item(key = "daily_target_completed_banner", contentType = "completed_banner") {
                         val semantic = LocalStudySemanticColors.current
                         Card(
                             shape = RoundedCornerShape(18.dp),
@@ -492,7 +493,7 @@ fun HomeScreen(
                 }
                 else -> {
                     if (guidance.bookTimeAllocations.isNotEmpty()) {
-                        item(key = "today_book_time_breakdown") {
+                        item(key = "today_book_time_breakdown", contentType = "book_breakdown_card") {
                             BookTimeBreakdownCard(
                                 allocations = guidance.bookTimeAllocations,
                                 totalMinutes = guidance.plannedMinutes
@@ -517,7 +518,7 @@ fun HomeScreen(
                         )
                     }
 
-                    item(key = "inline_add_more_study_action") {
+                    item(key = "inline_add_more_study_action", contentType = "action_button") {
                         OutlinedButton(
                             onClick = { showAddMoreStudySheet = true },
                             modifier = Modifier
@@ -534,7 +535,7 @@ fun HomeScreen(
             }
         }
 
-        item(key = "daily_target_planner") {
+        item(key = "daily_target_planner", contentType = "daily_planner_card") {
             DailyTargetPlannerCard(
                 uiState = uiState,
                 onApplyStudyMinutes = { minutes ->
@@ -632,6 +633,8 @@ fun HomeScreen(
                                     .fillMaxWidth()
                                     .height(6.dp)
                                     .clip(CircleShape),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.80f),
                                 strokeCap = StrokeCap.Round,
                             )
                         }
@@ -801,10 +804,7 @@ fun HomeScreen(
             Card(
                 onClick = onOpenRevisionQuiz,
                 shape = RoundedCornerShape(20.dp),
-                colors = studyCardColors(
-                    baseColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                ),
+                colors = studyCardColors(),
                 border = studyCardBorder(),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -828,32 +828,43 @@ fun HomeScreen(
                             modifier = Modifier
                                 .size(44.dp)
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.colorScheme.secondary),
+                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                .border(
+                                    0.85.dp,
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
+                                    RoundedCornerShape(14.dp),
+                                ),
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Quiz,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSecondary,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
                         }
                         Column {
                             Text(
                                 text = "দৈনিক রিভিশন কুইজ ও ফ্ল্যাশকার্ড",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
                                 text = "সংরক্ষিত প্রশ্ন ${GuidanceEngine.toBanglaDigits(uiState.practiceQuestions.size)}টি • রিভিশন বাকি ${GuidanceEngine.toBanglaDigits(revisionNeededCount)}টি • কার্ড ${GuidanceEngine.toBanglaDigits(uiState.flashcards.size)}টি",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = "কুইজ খুলুন",
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = "কুইজ খুলুন",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(8.dp).size(18.dp),
+                        )
+                    }
                 }
             }
         }
@@ -990,8 +1001,8 @@ private fun HeroStatTile(
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = studyCardContainerColor(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+        border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)),
         modifier = modifier,
     ) {
         Column(

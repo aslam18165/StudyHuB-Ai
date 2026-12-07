@@ -89,12 +89,12 @@ enum class UiLightingPalette(val labelBn: String) {
 data class UiEffectSettings(
     val preset: UiLightingPreset = UiLightingPreset.FROST_STUDIO,
     val palette: UiLightingPalette = UiLightingPalette.AUTO_THEME,
-    val edgeGlowEnabled: Boolean = true,
+    val edgeGlowEnabled: Boolean = false,
     val gradientLightingEnabled: Boolean = true,
     val glassmorphismEnabled: Boolean = true,
-    val cardTransparency: Float = 0.14f,
+    val cardTransparency: Float = 0.16f,
     val glassBlurLevel: Float = 0.35f,
-    val glowIntensity: Float = 0.48f,
+    val glowIntensity: Float = 0.42f,
     val animationSpeed: Float = 1.0f,
     val touchSpotlightEnabled: Boolean = false,
 ) {
@@ -125,12 +125,12 @@ data class UiEffectSettings(
             UiLightingPreset.FROST_STUDIO -> UiEffectSettings(
                 preset = UiLightingPreset.FROST_STUDIO,
                 palette = UiLightingPalette.AUTO_THEME,
-                edgeGlowEnabled = true,
+                edgeGlowEnabled = false,
                 gradientLightingEnabled = true,
                 glassmorphismEnabled = true,
-                cardTransparency = 0.14f,
+                cardTransparency = 0.16f,
                 glassBlurLevel = 0.35f,
-                glowIntensity = 0.48f,
+                glowIntensity = 0.42f,
                 animationSpeed = 1.0f,
                 touchSpotlightEnabled = false,
             )

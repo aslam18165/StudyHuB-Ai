@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -178,7 +179,7 @@ fun RevisionQuizScreen(
             .navigationBarsPadding()
             .testTag("revision_quiz_screen"),
     ) {
-        item {
+        item(key = "revision_quiz_header", contentType = "header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -197,7 +198,7 @@ fun RevisionQuizScreen(
             }
         }
 
-        item {
+        item(key = "revision_quiz_stats", contentType = "summary_stats") {
             RevisionSummaryStatGrid(
                 totalQuestions = scopedQuestions.size,
                 revisionNeeded = wrongQuestions.size,
@@ -206,10 +207,13 @@ fun RevisionQuizScreen(
             )
         }
 
-        item {
+        item(key = "revision_quiz_tabs", contentType = "tab_bar") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(RevisionTab.entries.size) { index ->
-                    val tab = RevisionTab.entries[index]
+                items(
+                    items = RevisionTab.entries,
+                    key = { it.name },
+                    contentType = { "rev_tab_chip" },
+                ) { tab ->
                     SelectableChoiceChip(
                         label = tab.labelBn,
                         selected = activeTab == tab,
@@ -220,7 +224,7 @@ fun RevisionQuizScreen(
             }
         }
 
-        item {
+        item(key = "revision_quiz_selectors", contentType = "selectors") {
             QuizSubjectChapterSelectors(
                 subjects = uiState.subjects,
                 chapters = subjectChapters,
@@ -242,7 +246,7 @@ fun RevisionQuizScreen(
 
         when (activeTab) {
             RevisionTab.QUIZ -> {
-                item {
+                item(key = "quiz_source_toggle", contentType = "source_toggle") {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         SelectableChoiceChip(
                             label = QuizSourceMode.SAVED_BANK.labelBn,
@@ -270,7 +274,7 @@ fun RevisionQuizScreen(
                 }
 
                 if (quizSource == QuizSourceMode.SAVED_BANK) {
-                    item {
+                    item(key = "quiz_scope_filters", contentType = "filter_bar") {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             QuizScopeFilter.entries.forEach { filter ->
                                 SelectableChoiceChip(
@@ -286,7 +290,7 @@ fun RevisionQuizScreen(
                         }
                     }
                     if (quizQuestions.isEmpty()) {
-                        item {
+                        item(key = "quiz_saved_empty", contentType = "empty_card") {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 EmptyStateCard(
                                     icon = Icons.Filled.Quiz,
@@ -307,7 +311,7 @@ fun RevisionQuizScreen(
                             }
                         }
                     } else {
-                        item {
+                        item(key = "quiz_saved_runner", contentType = "quiz_runner") {
                             InteractiveQuizRunnerCard(
                                 questions = quizQuestions,
                                 currentIndex = currentIndex,
@@ -331,17 +335,22 @@ fun RevisionQuizScreen(
                             )
                         }
 
-                        val answeredSaved = quizQuestions.filter { selectedAnswers.containsKey(it.id) }
-                        val correctSavedCount = answeredSaved.count { q ->
-                            selectedAnswers[q.id].equals(q.correctAnswer.trim(), ignoreCase = true)
-                        }
-                        val missedSaved = answeredSaved.filter { q ->
-                            !selectedAnswers[q.id].equals(q.correctAnswer.trim(), ignoreCase = true)
-                        }.map { it.promptText to it.correctAnswer }
+                        item(key = "quiz_saved_weakness", contentType = "quiz_analysis") {
+                            val savedSummary by remember(quizQuestions) {
+                                derivedStateOf {
+                                    val answered = quizQuestions.filter { selectedAnswers.containsKey(it.id) }
+                                    val correctCount = answered.count { q ->
+                                        selectedAnswers[q.id].equals(q.correctAnswer.trim(), ignoreCase = true)
+                                    }
+                                    val missed = answered.filter { q ->
+                                        !selectedAnswers[q.id].equals(q.correctAnswer.trim(), ignoreCase = true)
+                                    }.map { it.promptText to it.correctAnswer }
+                                    Triple(answered.size, correctCount, missed)
+                                }
+                            }
 
-                        item {
                             QuizWeaknessAnalysisCard(
-                                answeredCount = answeredSaved.size,
+                                answeredCount = savedSummary.first,
                                 totalCount = quizQuestions.size,
                                 aiModeStatus = uiState.aiModeStatus,
                                 authActionBusy = uiState.authActionBusy,
@@ -350,9 +359,9 @@ fun RevisionQuizScreen(
                                 onRequestAnalysis = { force ->
                                     viewModel.requestQuizWeaknessAnalysis(
                                         scopeLabel = scopeLabel,
-                                        totalCount = answeredSaved.size,
-                                        correctCount = correctSavedCount,
-                                        missedItems = missedSaved,
+                                        totalCount = savedSummary.first,
+                                        correctCount = savedSummary.second,
+                                        missedItems = savedSummary.third,
                                         forceRefresh = force,
                                     )
                                 },
@@ -364,7 +373,7 @@ fun RevisionQuizScreen(
                         }
                     }
                 } else {
-                    item {
+                    item(key = "quiz_ai_generator", contentType = "ai_quiz_generator") {
                         AiQuizGeneratorCard(
                             scopeLabel = scopeLabel,
                             selectedCount = aiQuestionCount,
@@ -393,12 +402,16 @@ fun RevisionQuizScreen(
                     val liveState = uiState.liveAiQuizState
                     if (liveState is AiTaskState.Success && liveState.data.isNotEmpty()) {
                         val drafts = liveState.data
-                        val wrongDraftIds = drafts.filter { d ->
-                            val ans = aiSelectedAnswers[d.id] ?: return@filter false
-                            !ans.equals(d.correctAnswer.trim(), ignoreCase = true)
-                        }.map { it.id }.toSet()
 
-                        item {
+                        item(key = "quiz_ai_runner", contentType = "ai_quiz_runner") {
+                            val wrongDraftIds by remember(drafts) {
+                                derivedStateOf {
+                                    drafts.filter { d ->
+                                        val ans = aiSelectedAnswers[d.id] ?: return@filter false
+                                        !ans.equals(d.correctAnswer.trim(), ignoreCase = true)
+                                    }.map { it.id }.toSet()
+                                }
+                            }
                             LiveAiQuizRunnerCard(
                                 drafts = drafts,
                                 currentIndex = aiCurrentIndex,
@@ -448,17 +461,21 @@ fun RevisionQuizScreen(
                             )
                         }
 
-                        val answeredLive = drafts.filter { aiSelectedAnswers.containsKey(it.id) }
-                        val correctLiveCount = answeredLive.count { d ->
-                            aiSelectedAnswers[d.id].equals(d.correctAnswer.trim(), ignoreCase = true)
-                        }
-                        val missedLive = answeredLive.filter { d ->
-                            !aiSelectedAnswers[d.id].equals(d.correctAnswer.trim(), ignoreCase = true)
-                        }.map { it.promptText to it.correctAnswer }
-
-                        item {
+                        item(key = "quiz_ai_weakness", contentType = "quiz_analysis") {
+                            val liveSummary by remember(drafts) {
+                                derivedStateOf {
+                                    val answered = drafts.filter { aiSelectedAnswers.containsKey(it.id) }
+                                    val correctCount = answered.count { d ->
+                                        aiSelectedAnswers[d.id].equals(d.correctAnswer.trim(), ignoreCase = true)
+                                    }
+                                    val missed = answered.filter { d ->
+                                        !aiSelectedAnswers[d.id].equals(d.correctAnswer.trim(), ignoreCase = true)
+                                    }.map { it.promptText to it.correctAnswer }
+                                    Triple(answered.size, correctCount, missed)
+                                }
+                            }
                             QuizWeaknessAnalysisCard(
-                                answeredCount = answeredLive.size,
+                                answeredCount = liveSummary.first,
                                 totalCount = drafts.size,
                                 aiModeStatus = uiState.aiModeStatus,
                                 authActionBusy = uiState.authActionBusy,
@@ -467,9 +484,9 @@ fun RevisionQuizScreen(
                                 onRequestAnalysis = { force ->
                                     viewModel.requestQuizWeaknessAnalysis(
                                         scopeLabel = scopeLabel,
-                                        totalCount = answeredLive.size,
-                                        correctCount = correctLiveCount,
-                                        missedItems = missedLive,
+                                        totalCount = liveSummary.first,
+                                        correctCount = liveSummary.second,
+                                        missedItems = liveSummary.third,
                                         forceRefresh = force,
                                     )
                                 },
@@ -484,7 +501,7 @@ fun RevisionQuizScreen(
             }
             RevisionTab.WRONG -> {
                 if (wrongQuestions.isEmpty()) {
-                    item {
+                    item(key = "quiz_wrong_empty", contentType = "empty_card") {
                         EmptyStateCard(
                             icon = Icons.Filled.CheckCircle,
                             title = "কোনো ভুল বা রিভিশন বাকি প্রশ্ন নেই",
@@ -492,7 +509,7 @@ fun RevisionQuizScreen(
                         )
                     }
                 } else {
-                    items(wrongQuestions, key = { it.id }) { q ->
+                    items(wrongQuestions, key = { it.id }, contentType = { "wrong_question_card" }) { q ->
                         if (q.questionType == QuestionType.MCQ) {
                             PracticeMcqCard(
                                 question = q,
@@ -519,7 +536,7 @@ fun RevisionQuizScreen(
             }
             RevisionTab.BOOKMARKED -> {
                 if (bookmarkedQuestions.isEmpty()) {
-                    item {
+                    item(key = "quiz_bookmarked_empty", contentType = "empty_card") {
                         EmptyStateCard(
                             icon = Icons.Filled.Bookmark,
                             title = "কোনো বুকমার্ক করা প্রশ্ন নেই",
@@ -527,7 +544,7 @@ fun RevisionQuizScreen(
                         )
                     }
                 } else {
-                    items(bookmarkedQuestions, key = { it.id }) { q ->
+                    items(bookmarkedQuestions, key = { it.id }, contentType = { "bookmarked_question_card" }) { q ->
                         if (q.questionType == QuestionType.MCQ) {
                             PracticeMcqCard(
                                 question = q,
@@ -552,7 +569,7 @@ fun RevisionQuizScreen(
             }
             RevisionTab.CARDS -> {
                 if (scopedFlashcards.isEmpty()) {
-                    item {
+                    item(key = "quiz_cards_empty", contentType = "empty_card") {
                         EmptyStateCard(
                             icon = Icons.Filled.Layers,
                             title = "কোনো ফ্ল্যাশকার্ড পাওয়া যায়নি",
@@ -560,7 +577,7 @@ fun RevisionQuizScreen(
                         )
                     }
                 } else {
-                    items(scopedFlashcards, key = { it.id }) { card ->
+                    items(scopedFlashcards, key = { it.id }, contentType = { "flashcard_card" }) { card ->
                         FlippableFlashcardCard(
                             card = card,
                             onMastery = { level -> viewModel.updateFlashcardMastery(card.id, level) },

@@ -81,6 +81,7 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -91,6 +92,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
@@ -469,13 +471,13 @@ fun EmptyStateCard(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = studyCardContainerColor(MaterialTheme.colorScheme.surfaceVariant),
+        shape = RoundedCornerShape(20.dp),
+        color = studyCardContainerColor(MaterialTheme.colorScheme.surface),
         contentColor = MaterialTheme.colorScheme.onSurface,
-        border = studyCardBorder(fallbackColor = MaterialTheme.colorScheme.outline),
+        border = studyCardBorder(),
         modifier = modifier
             .fillMaxWidth()
-            .studyCardGlow(16.dp),
+            .studyCardGlow(20.dp),
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -483,13 +485,26 @@ fun EmptyStateCard(
                 .fillMaxWidth()
                 .padding(24.dp),
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(36.dp),
-            )
-            Spacer(Modifier.height(10.dp))
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f))
+                    .border(
+                        0.85.dp,
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                        RoundedCornerShape(16.dp),
+                    ),
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+            Spacer(Modifier.height(12.dp))
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
@@ -888,14 +903,19 @@ fun SectionHeaderRow(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(28.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.secondaryContainer),
+                    .size(30.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .border(
+                        0.85.dp,
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                        RoundedCornerShape(9.dp),
+                    ),
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.size(16.dp),
                 )
             }
@@ -1173,21 +1193,38 @@ fun FloatingCapsuleNavigationBar(
     ) {
         Surface(
             shape = RoundedCornerShape(28.dp),
-            color = studyCardContainerColor(MaterialTheme.colorScheme.surface),
+            color = studyCardContainerColor(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)),
             contentColor = MaterialTheme.colorScheme.onSurface,
-            tonalElevation = 3.dp,
-            shadowElevation = 4.dp,
+            tonalElevation = 2.dp,
+            shadowElevation = 6.dp,
             border = studyCardBorder(),
             modifier = Modifier
                 .widthIn(max = 520.dp)
                 .fillMaxWidth()
                 .testTag("floating_capsule_nav_bar"),
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-            ) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                // Dedicated decorative frost sheen strictly behind nav controls (never blurs icons/text)
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .selectiveFrostBackdrop(radiusDp = 12.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.26f),
+                                    Color.Transparent,
+                                ),
+                            ),
+                        ),
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                ) {
                 TOP_NAV_ITEMS.forEach { item ->
                     val isMenuItem = item.tab == TopTabKey.MORE_MENU
                     val selected = if (isMenuItem) {
@@ -1291,6 +1328,7 @@ fun FloatingCapsuleNavigationBar(
                         }
                     }
                 }
+                }
             }
         }
     }
@@ -1383,19 +1421,33 @@ fun RightFloatingMenuBar(
         ) {
             Surface(
                 shape = RoundedCornerShape(22.dp),
-                color = studyCardContainerColor(MaterialTheme.colorScheme.surface),
+                color = studyCardContainerColor(MaterialTheme.colorScheme.surface.copy(alpha = 0.95f)),
                 contentColor = MaterialTheme.colorScheme.onSurface,
-                tonalElevation = 4.dp,
-                shadowElevation = 6.dp,
+                tonalElevation = 3.dp,
+                shadowElevation = 8.dp,
                 border = studyCardBorder(),
                 modifier = Modifier
                     .widthIn(min = 204.dp, max = 236.dp)
                     .testTag("right_floating_menu_bar"),
             ) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.padding(8.dp),
-                ) {
+                Box {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .selectiveFrostBackdrop(radiusDp = 12.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.24f),
+                                        Color.Transparent,
+                                    ),
+                                ),
+                            ),
+                    )
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(8.dp),
+                    ) {
                     Text(
                         text = "অতিরিক্ত মেনু",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
@@ -1481,6 +1533,7 @@ fun RightFloatingMenuBar(
                         }
                     }
                 }
+                }
             }
         }
     }
@@ -1495,22 +1548,22 @@ fun StudyNavRail(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    NavigationRail(
-        containerColor = studyCardContainerColor(MaterialTheme.colorScheme.surface),
-        modifier = modifier,
-        header = {
-            Image(
-                painter = painterResource(id = R.drawable.studyhub_logo),
-                contentDescription = "StudyHub লোগো",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .padding(top = 8.dp, bottom = 8.dp)
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp)),
-            )
-        },
-    ) {
+    Row(modifier = modifier) {
+        NavigationRail(
+            containerColor = studyCardContainerColor(MaterialTheme.colorScheme.surface),
+            header = {
+                Image(
+                    painter = painterResource(id = R.drawable.studyhub_logo),
+                    contentDescription = "StudyHub লোগো",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .padding(top = 8.dp, bottom = 8.dp)
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .border(0.85.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp)),
+                )
+            },
+        ) {
         NavigationRailItem(
             selected = currentTab == TopTabKey.HOME,
             onClick = { onSelectTab(TopTabKey.HOME) },
@@ -1570,6 +1623,11 @@ fun StudyNavRail(
             },
             label = { Text("সেটিংস") },
             modifier = Modifier.testTag("rail_nav_settings"),
+        )
+        }
+        VerticalDivider(
+            thickness = 0.85.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
         )
     }
 }

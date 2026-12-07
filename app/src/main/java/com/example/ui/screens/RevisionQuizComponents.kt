@@ -38,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -121,10 +122,14 @@ fun QuizSubjectChapterSelectors(
     var subjectExpanded by remember { mutableStateOf(false) }
     var chapterExpanded by remember { mutableStateOf(false) }
 
-    val selectedSubjectLabel = subjects.firstOrNull { it.id == selectedSubjectId }
-        ?.let { "${it.nameBn} (${it.paperLabel})" } ?: "সব বিষয়"
-    val selectedChapterLabel = chapters.firstOrNull { it.id == selectedChapterId }
-        ?.let { "অধ্যায় ${GuidanceEngine.toBanglaDigits(it.chapterNumber)}: ${it.titleBn}" } ?: "সব অধ্যায়"
+    val selectedSubjectLabel = remember(subjects, selectedSubjectId) {
+        subjects.firstOrNull { it.id == selectedSubjectId }
+            ?.let { "${it.nameBn} (${it.paperLabel})" } ?: "সব বিষয়"
+    }
+    val selectedChapterLabel = remember(chapters, selectedChapterId) {
+        chapters.firstOrNull { it.id == selectedChapterId }
+            ?.let { "অধ্যায় ${GuidanceEngine.toBanglaDigits(it.chapterNumber)}: ${it.titleBn}" } ?: "সব অধ্যায়"
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ExposedDropdownMenuBox(
@@ -219,10 +224,16 @@ fun InteractiveQuizRunnerCard(
     val textMerge = LocalStudyTextMerge.current
     val safeIndex = currentIndex.coerceIn(0, maxOf(0, questions.lastIndex))
     val activeQuestion = questions[safeIndex]
-    val answeredCount = questions.count { selectedAnswers.containsKey(it.id) }
-    val correctCount = questions.count { q ->
-        val ans = selectedAnswers[q.id] ?: return@count false
-        ans.equals(q.correctAnswer.trim(), ignoreCase = true)
+    val answeredCount by remember(questions) {
+        derivedStateOf { questions.count { selectedAnswers.containsKey(it.id) } }
+    }
+    val correctCount by remember(questions) {
+        derivedStateOf {
+            questions.count { q ->
+                val ans = selectedAnswers[q.id] ?: return@count false
+                ans.equals(q.correctAnswer.trim(), ignoreCase = true)
+            }
+        }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(textMerge.cardSpacing)) {
@@ -261,11 +272,17 @@ fun InteractiveQuizRunnerCard(
                         .fillMaxWidth()
                         .height(7.dp)
                         .clip(CircleShape),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f),
                     strokeCap = StrokeCap.Round,
                 )
 
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    itemsIndexed(questions) { idx, q ->
+                    itemsIndexed(
+                        items = questions,
+                        key = { _, q -> q.id },
+                        contentType = { _, _ -> "quiz_q_pill" },
+                    ) { idx, q ->
                         val ans = selectedAnswers[q.id]
                         val isCur = idx == safeIndex
                         val pillBg = when {
@@ -356,6 +373,7 @@ fun InteractiveQuizRunnerCard(
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.primaryContainer,
+                border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(

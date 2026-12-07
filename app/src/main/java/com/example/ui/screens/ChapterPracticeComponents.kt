@@ -55,6 +55,7 @@ import com.example.ui.components.SelectableChoiceChip
 import com.example.ui.components.VerificationBadge
 import com.example.ui.components.studyCardBorder
 import com.example.ui.components.studyCardColors
+import com.example.ui.components.studyCardContainerColor
 import com.example.ui.components.studyCardGlow
 import com.example.ui.theme.LocalStudySemanticColors
 
@@ -295,7 +296,7 @@ fun PracticeMcqCard(
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = bg,
-                    border = BorderStroke(1.dp, border),
+                    border = BorderStroke(0.85.dp, border),
                     modifier = Modifier
                         .fillMaxWidth()
                         .minimumInteractiveComponentSize()
@@ -491,6 +492,7 @@ fun AddFlashcardDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text("নতুন ফ্ল্যাশকার্ড যোগ করুন", style = MaterialTheme.typography.titleMedium) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -562,6 +564,7 @@ fun AddPracticeQuestionDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text("নতুন অনুশীলন প্রশ্ন", style = MaterialTheme.typography.titleMedium) },
         text = {
             Column(

@@ -162,7 +162,7 @@ fun ChapterDetailsScreen(
             .navigationBarsPadding()
             .testTag("chapter_details_screen"),
     ) {
-        item {
+        item(key = "chapter_header", contentType = "header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -223,7 +223,7 @@ fun ChapterDetailsScreen(
         }
 
         if (details == null) {
-            item {
+            item(key = "chapter_missing", contentType = "empty") {
                 EmptyStateCard(
                     icon = Icons.Filled.MenuBook,
                     title = "অধ্যায়টি পাওয়া যায়নি",
@@ -232,7 +232,7 @@ fun ChapterDetailsScreen(
             }
         } else {
             val chapter = details.chapter
-            item {
+            item(key = "chapter_overview_${chapter.id}", contentType = "overview_card") {
                 Card(
                     shape = RoundedCornerShape(20.dp),
                     colors = studyCardColors(),
@@ -292,18 +292,15 @@ fun ChapterDetailsScreen(
                 }
             }
 
-            item {
+            item(key = "chapter_practice_banner_${chapter.id}", contentType = "practice_banner") {
                 Card(
                     onClick = { onOpenPractice(chapterId) },
-                    shape = RoundedCornerShape(18.dp),
-                    colors = studyCardColors(
-                        baseColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    ),
-                    border = studyCardBorder(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = studyCardColors(),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .studyCardGlow(18.dp)
+                        .studyCardGlow(20.dp)
                         .testTag("open_chapter_practice_button"),
                 ) {
                     Row(
@@ -318,34 +315,49 @@ fun ChapterDetailsScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.weight(1f),
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Quiz,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(40.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Quiz,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(9.dp),
+                                )
+                            }
                             Column {
                                 Text(
                                     text = "ফ্ল্যাশকার্ড, MCQ ও সৃজনশীল অনুশীলন",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                 )
                                 Text(
                                     text = "ফ্ল্যাশকার্ড ${GuidanceEngine.toBanglaDigits(chapterFlashcards.size)}টি • প্রশ্ন ${GuidanceEngine.toBanglaDigits(chapterQuestions.size)}টি",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         }
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = "অনুশীলন খুলুন",
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                            contentColor = MaterialTheme.colorScheme.primary,
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                contentDescription = "অনুশীলন খুলুন",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(8.dp),
+                            )
+                        }
                     }
                 }
             }
 
-            item {
+            item(key = "chapter_topics_header", contentType = "section_header") {
                 SectionHeaderRow(
                     icon = Icons.Filled.MenuBook,
                     title = "অধ্যায়ের সিলেবাস ও টপিকসমূহ",
@@ -356,7 +368,7 @@ fun ChapterDetailsScreen(
                 )
             }
 
-            item {
+            item(key = "chapter_topic_ai_card", contentType = "ai_audit_card") {
                 ChapterTopicAiCard(
                     chapterId = chapterId,
                     existingTopicCount = details.topics.size,
@@ -383,7 +395,7 @@ fun ChapterDetailsScreen(
             }
 
             if (details.topics.isEmpty()) {
-                item {
+                item(key = "chapter_topics_empty", contentType = "empty") {
                     EmptyStateCard(
                         icon = Icons.Filled.Add,
                         title = "কোনো টপিক এখনো যোগ করা নেই",
@@ -391,7 +403,11 @@ fun ChapterDetailsScreen(
                     )
                 }
             } else {
-                items(details.topics, key = { it.id }) { topic ->
+                items(
+                    items = details.topics,
+                    key = { it.id },
+                    contentType = { "topic_card" },
+                ) { topic ->
                     TopicRowCard(
                         topic = topic,
                         onToggleComplete = { viewModel.toggleTopicCompleted(topic.id, !topic.isCompleted) },
@@ -407,7 +423,7 @@ fun ChapterDetailsScreen(
                 }
             }
 
-            item {
+            item(key = "chapter_notes_header", contentType = "notes_header") {
                 val noteSugState = uiState.suggestionStateFor(AiSuggestionSurface.CHAPTER_NOTES, scopeId = chapterId)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SectionHeaderRow(
@@ -457,7 +473,7 @@ fun ChapterDetailsScreen(
                 }
             }
 
-            item {
+            item(key = "chapter_notes_editor", contentType = "notes_editor") {
                 Card(
                     shape = RoundedCornerShape(18.dp),
                     colors = studyCardColors(),
@@ -515,7 +531,7 @@ fun ChapterDetailsScreen(
                 }
             }
 
-            item {
+            item(key = "chapter_ai_draft", contentType = "ai_draft") {
                 Card(
                     shape = RoundedCornerShape(18.dp),
                     colors = studyCardColors(),

@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -62,6 +63,12 @@ fun AiSuggestionButton(
     FilledTonalButton(
         onClick = onClick,
         enabled = !isLoading,
+        shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.filledTonalButtonColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        ),
+        border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         modifier = modifier
             .minimumInteractiveComponentSize()
@@ -110,15 +117,15 @@ fun AiSuggestionPreviewCard(
     val textMerge = LocalStudyTextMerge.current
 
     Card(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = studyCardColors(
-            baseColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f),
+            baseColor = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.onSurface,
         ),
-        border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.38f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.34f)),
         modifier = modifier
             .fillMaxWidth()
-            .studyCardGlow(18.dp)
+            .studyCardGlow(20.dp)
             .testTag("${testTagPrefix}_ai_suggestion_card"),
     ) {
         Column(
@@ -260,8 +267,8 @@ fun AiSuggestionPreviewCard(
                             )
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                                border = BorderStroke(1.dp, itemBorder),
+                                color = studyCardContainerColor(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)),
+                                border = BorderStroke(0.85.dp, itemBorder),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("${testTagPrefix}_sug_item_${item.id}"),

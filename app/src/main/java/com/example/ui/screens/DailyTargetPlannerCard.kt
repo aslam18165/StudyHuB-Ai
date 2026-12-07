@@ -81,6 +81,7 @@ import com.example.ui.components.AuthErrorBanner
 import com.example.ui.components.SelectableChoiceChip
 import com.example.ui.components.studyCardBorder
 import com.example.ui.components.studyCardColors
+import com.example.ui.components.studyCardContainerColor
 import com.example.ui.components.studyCardGlow
 import com.example.ui.formatStudyMinutesBn
 import com.example.ui.theme.LocalStudySemanticColors
@@ -305,8 +306,8 @@ fun DailyTargetPlannerCard(
 
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    color = studyCardContainerColor(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+                    border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
@@ -485,7 +486,11 @@ fun DailyTargetPlannerCard(
                         )
 
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(CHAT_QUICK_PROMPTS) { prompt ->
+                            items(
+                                items = CHAT_QUICK_PROMPTS,
+                                key = { it },
+                                contentType = { "planner_quick_prompt" },
+                            ) { prompt ->
                                 SelectableChoiceChip(
                                     label = prompt,
                                     selected = false,

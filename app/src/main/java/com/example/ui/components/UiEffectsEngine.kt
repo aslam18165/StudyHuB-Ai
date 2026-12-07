@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.os.Build
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateOffsetAsState
@@ -27,6 +28,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -41,6 +43,9 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.example.domain.UiEffectSettings
 import com.example.domain.UiLightingPalette
 import com.example.ui.theme.LocalStudyUiEffects
@@ -109,13 +114,16 @@ fun lightingPaletteSwatches(
 fun rememberContinuousPhase(enabled: Boolean, speedMultiplier: Float): State<Float> {
     val phaseState = remember { mutableFloatStateOf(0.18f) }
     val currentSpeed by rememberUpdatedState(speedMultiplier.coerceIn(0.25f, 2.5f))
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    LaunchedEffect(enabled) {
+    LaunchedEffect(enabled, lifecycleOwner) {
         if (!enabled) return@LaunchedEffect
-        val stepSeconds = 0.048f // ~20fps lightweight ambient update so UI scrolling stays 60-120fps
-        while (true) {
-            delay(48L)
-            phaseState.floatValue = (phaseState.floatValue + stepSeconds * currentSpeed * 0.14f) % 1f
+        val stepSeconds = 0.048f // ~20fps lightweight ambient update paused when app is backgrounded
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                delay(48L)
+                phaseState.floatValue = (phaseState.floatValue + stepSeconds * currentSpeed * 0.14f) % 1f
+            }
         }
     }
     return phaseState
@@ -180,6 +188,7 @@ fun StudyAmbientEffectShell(
                     glowIntensity = effects.glowIntensity,
                     glassBlurLevel = effects.glassBlurLevel,
                     isDark = isDark,
+                    animatePhase = animateLoop,
                     phaseState = if (animateLoop) phaseState else DefaultPhaseState,
                 )
             }
@@ -214,8 +223,46 @@ private fun AmbientGradientOrbsCanvas(
     glowIntensity: Float,
     glassBlurLevel: Float,
     isDark: Boolean,
+    animatePhase: Boolean,
     phaseState: State<Float>,
 ) {
+    if (!animatePhase) {
+        // Ultra-lightweight cached ambient Emerald/Mint atmospheric wash (zero per-frame invalidation)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val intensity = glowIntensity.coerceIn(0.15f, 1f)
+                    val softness = 0.72f + 0.28f * glassBlurLevel.coerceIn(0f, 1f)
+                    val topAlpha = (if (isDark) 0.16f else 0.12f) * intensity * softness
+                    val cornerAlpha = (if (isDark) 0.11f else 0.09f) * intensity * softness
+                    val rTop = maxOf(size.width, size.height).coerceAtLeast(1f) * 0.65f
+                    val rCorner = maxOf(size.width, size.height).coerceAtLeast(1f) * 0.52f
+                    val topCenter = Offset(size.width * 0.16f, size.height * 0.08f)
+                    val bottomCenter = Offset(size.width * 0.88f, size.height * 0.85f)
+                    val topBrush = Brush.radialGradient(
+                        0f to paletteColors.primary.copy(alpha = topAlpha),
+                        0.48f to paletteColors.primary.copy(alpha = topAlpha * 0.35f),
+                        1f to Color.Transparent,
+                        center = topCenter,
+                        radius = rTop,
+                    )
+                    val bottomBrush = Brush.radialGradient(
+                        0f to paletteColors.secondary.copy(alpha = cornerAlpha),
+                        0.5f to paletteColors.secondary.copy(alpha = cornerAlpha * 0.30f),
+                        1f to Color.Transparent,
+                        center = bottomCenter,
+                        radius = rCorner,
+                    )
+                    onDrawBehind {
+                        drawCircle(brush = topBrush, radius = rTop, center = topCenter)
+                        drawCircle(brush = bottomBrush, radius = rCorner, center = bottomCenter)
+                    }
+                },
+        )
+        return
+    }
+
     // Soft multi-stop radial falloff simulates atmospheric blur without GPU RenderEffect offscreen pass
     Canvas(modifier = Modifier.fillMaxSize()) {
         val phase = phaseState.value
@@ -419,28 +466,49 @@ fun studyCardBorder(
     return remember(effects.edgeGlowEnabled, effects.glassmorphismEnabled, effects.cardTransparency, effects.glowIntensity, paletteColors, fallbackColor, isDark) {
         when {
             effects.edgeGlowEnabled -> BorderStroke(
-                width = (1.dp + 0.5.dp * effects.glowIntensity),
+                width = (1.dp + 0.4.dp * effects.glowIntensity),
                 brush = Brush.linearGradient(
                     colors = listOf(
-                        paletteColors.primary.copy(alpha = 0.52f * effects.glowIntensity + 0.14f),
-                        paletteColors.secondary.copy(alpha = 0.36f * effects.glowIntensity + 0.10f),
-                        paletteColors.tertiary.copy(alpha = 0.48f * effects.glowIntensity + 0.14f),
+                        paletteColors.primary.copy(alpha = 0.46f * effects.glowIntensity + 0.12f),
+                        paletteColors.secondary.copy(alpha = 0.32f * effects.glowIntensity + 0.10f),
+                        paletteColors.tertiary.copy(alpha = 0.42f * effects.glowIntensity + 0.12f),
                     ),
                 ),
             )
             effects.glassmorphismEnabled || effects.cardTransparency > 0.02f -> {
                 BorderStroke(
-                    width = 1.dp,
+                    width = 0.85.dp,
                     brush = Brush.linearGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = if (isDark) 0.24f else 0.72f),
-                            fallbackColor.copy(alpha = 0.50f),
+                            Color.White.copy(alpha = if (isDark) 0.18f else 0.80f),
+                            fallbackColor.copy(alpha = if (isDark) 0.48f else 0.65f),
                         ),
                     ),
                 )
             }
-            else -> BorderStroke(1.dp, fallbackColor)
+            else -> BorderStroke(0.85.dp, fallbackColor.copy(alpha = 0.72f))
         }
+    }
+}
+
+/**
+ * Selective RenderEffect frost blur strictly for background decorative layers behind floating
+ * navigation surfaces and splash backdrop scrims on Android 12+ (API 31+). Never wraps text.
+ */
+@Composable
+fun Modifier.selectiveFrostBackdrop(
+    enabled: Boolean = true,
+    radiusDp: Dp = 12.dp,
+): Modifier {
+    val effects = LocalStudyUiEffects.current
+    if (!enabled || !effects.glassmorphismEnabled || effects.glassBlurLevel <= 0.05f) {
+        return this
+    }
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val scaled = radiusDp * effects.glassBlurLevel.coerceIn(0.2f, 1f)
+        this.blur(scaled)
+    } else {
+        this
     }
 }
 

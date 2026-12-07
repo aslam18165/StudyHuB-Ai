@@ -117,7 +117,7 @@ fun AiModeSettingsScreen(
             .navigationBarsPadding()
             .testTag("ai_mode_settings_screen"),
     ) {
-        item {
+        item(key = "ai_settings_header", contentType = "header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -136,7 +136,7 @@ fun AiModeSettingsScreen(
         }
 
         if (uiState.backupFeedbackState !is AiTaskState.Idle) {
-            item {
+            item(key = "ai_settings_feedback", contentType = "feedback") {
                 val isError = uiState.backupFeedbackState is AiTaskState.Error
                 val msg = when (val fb = uiState.backupFeedbackState) {
                     is AiTaskState.Success -> fb.data
@@ -167,7 +167,7 @@ fun AiModeSettingsScreen(
             }
         }
 
-        item {
+        item(key = "ai_engine_card", contentType = "engine_card") {
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = studyCardColors(),
@@ -236,7 +236,7 @@ fun AiModeSettingsScreen(
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column(
@@ -342,7 +342,7 @@ fun AiModeSettingsScreen(
             }
         }
 
-        item {
+        item(key = "ai_model_card", contentType = "model_card") {
             val activeModel = uiState.preferences.aiModelSelection
             Card(
                 shape = RoundedCornerShape(18.dp),
@@ -376,13 +376,13 @@ fun AiModeSettingsScreen(
                     AnimatedVisibility(visible = activeModel == AiModelSelection.AUTO) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.52f),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
                                 text = "অটো রাউটিং: দৈনিক পরামর্শ ও প্ল্যানার চ্যাটে 3.5 Flash Lite, সারাংশ ও ফ্ল্যাশকার্ডে 4 Hydrogen এবং সৃজনশীল/MCQ কুইজ ও বিশ্লেষণে 4 Argon স্বয়ংক্রিয়ভাবে ব্যবহৃত হবে।",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 textAlign = textMerge.bodyTextAlign,
                                 modifier = Modifier.padding(10.dp),
                             )
@@ -412,7 +412,7 @@ fun AiModeSettingsScreen(
             }
         }
 
-        item {
+        item(key = "ai_ping_and_appcheck", contentType = "ping_card") {
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = studyCardColors(),
@@ -476,7 +476,7 @@ fun AiModeSettingsScreen(
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("app_check_diagnostics_panel"),
@@ -561,7 +561,7 @@ fun AiModeSettingsScreen(
             }
         }
 
-        item {
+        item(key = "ai_google_account", contentType = "account_card") {
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = studyCardColors(),
@@ -696,12 +696,12 @@ private fun AiEngineOptionCard(
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = if (selected) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
         } else {
             MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
         },
         border = BorderStroke(
-            width = if (selected) 1.5.dp else 1.dp,
+            width = if (selected) 1.4.dp else 0.85.dp,
             color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
         ),
         modifier = Modifier
@@ -756,12 +756,12 @@ private fun AiModelOptionCard(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
         color = if (selected) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.68f)
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
         } else {
             MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
         },
         border = BorderStroke(
-            width = if (selected) 1.5.dp else 1.dp,
+            width = if (selected) 1.4.dp else 0.85.dp,
             color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
         ),
         modifier = Modifier

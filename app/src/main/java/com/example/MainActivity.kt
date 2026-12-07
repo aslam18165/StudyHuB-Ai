@@ -70,6 +70,9 @@ import com.example.ui.components.FloatingCapsuleNavigationBar
 import com.example.ui.components.RightFloatingMenuBar
 import com.example.ui.components.StudyAmbientEffectShell
 import com.example.ui.components.StudyNavRail
+import com.example.ui.components.selectiveFrostBackdrop
+import com.example.ui.components.studyCardBorder
+import com.example.ui.components.studyCardContainerColor
 import com.example.ui.navigation.StudyRoutes
 import com.example.ui.navigation.TopTabKey
 import com.example.ui.screens.AiModeSettingsScreen
@@ -184,6 +187,10 @@ private fun StudyHubAppShell(viewModel: StudyHubViewModel) {
             Scaffold(
                 containerColor = Color.Transparent,
                 contentWindowInsets = WindowInsets(0),
+                modifier = Modifier.selectiveFrostBackdrop(
+                    enabled = showFloatingSplash,
+                    radiusDp = 8.dp,
+                ),
             ) { innerPadding ->
                 BoxWithConstraints(
                     modifier = Modifier
@@ -220,16 +227,16 @@ private fun StudyHubAppShell(viewModel: StudyHubViewModel) {
                             navController = navController,
                             startDestination = StudyRoutes.HOME,
                             enterTransition = {
-                                fadeIn(tween(180)) + slideInHorizontally(tween(200)) { it / 16 }
+                                fadeIn(tween(210)) + slideInHorizontally(tween(220)) { it / 20 }
                             },
                             exitTransition = {
-                                fadeOut(tween(130))
+                                fadeOut(tween(140))
                             },
                             popEnterTransition = {
-                                fadeIn(tween(180)) + slideInHorizontally(tween(200)) { -it / 16 }
+                                fadeIn(tween(210)) + slideInHorizontally(tween(220)) { -it / 20 }
                             },
                             popExitTransition = {
-                                fadeOut(tween(130)) + slideOutHorizontally(tween(180)) { it / 14 }
+                                fadeOut(tween(140)) + slideOutHorizontally(tween(190)) { it / 16 }
                             },
                         ) {
                             composable(StudyRoutes.HOME) {
@@ -525,36 +532,40 @@ private fun StudyHubAppShell(viewModel: StudyHubViewModel) {
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.72f))
+                        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.56f))
                         .testTag("floating_splash_overlay"),
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                        shape = RoundedCornerShape(26.dp),
+                        color = studyCardContainerColor(MaterialTheme.colorScheme.surface),
                         contentColor = MaterialTheme.colorScheme.onSurface,
-                        tonalElevation = 4.dp,
-                        shadowElevation = 6.dp,
-                        border = BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
-                        ),
+                        tonalElevation = 2.dp,
+                        shadowElevation = 8.dp,
+                        border = studyCardBorder(),
                         modifier = Modifier
                             .padding(horizontal = 32.dp)
-                            .widthIn(min = 210.dp, max = 252.dp),
+                            .widthIn(min = 216.dp, max = 260.dp),
                     ) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.padding(horizontal = 24.dp, vertical = 22.dp),
                         ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.studyhub_logo),
-                                contentDescription = "StudyHub",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(RoundedCornerShape(14.dp)),
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                            ) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.studyhub_logo),
+                                    contentDescription = "StudyHub",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .padding(4.dp)
+                                        .size(46.dp)
+                                        .clip(RoundedCornerShape(12.dp)),
+                                )
+                            }
                             Text(
                                 text = "StudyHub",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),

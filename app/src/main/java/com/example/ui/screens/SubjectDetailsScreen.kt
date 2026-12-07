@@ -97,6 +97,7 @@ import com.example.ui.components.SubjectDifficultySelectorRow
 import com.example.ui.components.VerificationBadge
 import com.example.ui.components.studyCardBorder
 import com.example.ui.components.studyCardColors
+import com.example.ui.components.studyCardContainerColor
 import com.example.ui.components.studyCardGlow
 import com.example.ui.theme.LocalStudyTextMerge
 
@@ -164,6 +165,9 @@ fun SubjectDetailsScreen(
             if (subject != null) {
                 ExtendedFloatingActionButton(
                     onClick = { showAddChapterSheet = true },
+                    shape = RoundedCornerShape(18.dp),
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                     icon = { Icon(Icons.Filled.Add, contentDescription = null) },
                     text = { Text("অধ্যায় যোগ") },
                     modifier = Modifier
@@ -188,7 +192,7 @@ fun SubjectDetailsScreen(
                 .statusBarsPadding()
                 .testTag("subject_details_screen"),
         ) {
-            item {
+            item(key = "subject_details_header", contentType = "header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -227,7 +231,7 @@ fun SubjectDetailsScreen(
             }
 
             if (subject == null) {
-                item {
+                item(key = "subject_missing_empty", contentType = "empty_card") {
                     EmptyStateCard(
                         icon = Icons.Filled.MenuBook,
                         title = "বিষয়টি খুঁজে পাওয়া যায়নি",
@@ -235,7 +239,7 @@ fun SubjectDetailsScreen(
                     )
                 }
             } else {
-                item {
+                item(key = "subject_overview_card", contentType = "overview_card") {
                     Card(
                         shape = RoundedCornerShape(20.dp),
                         colors = studyCardColors(),
@@ -381,7 +385,7 @@ fun SubjectDetailsScreen(
                         contentType = { "chapter_card" },
                     ) { chapter ->
                         val chTopics = topicsByChapter[chapter.id].orEmpty()
-                        val doneTopics = chTopics.count { it.isCompleted }
+                        val doneTopics = remember(chTopics) { chTopics.count { it.isCompleted } }
                         ChapterRowCard(
                             chapter = chapter,
                             totalTopics = chTopics.size,
@@ -547,7 +551,8 @@ private fun ChapterRowCard(
                         if (totalTopics > 0) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                                border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.outlineVariant),
                             ) {
                                 Text(
                                     text = "টপিক ${GuidanceEngine.toBanglaDigits(completedTopics)}/${GuidanceEngine.toBanglaDigits(totalTopics)}",
@@ -560,7 +565,8 @@ private fun ChapterRowCard(
                         if (chapter.noteText.isNotBlank()) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
+                                border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -799,11 +805,12 @@ private fun AddChapterBottomSheet(
                         is AiTaskState.Success -> {
                             suggestionState.data.forEach { draft ->
                                 Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = studyCardContainerColor(),
+                                    border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.outlineVariant),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .clip(RoundedCornerShape(14.dp))
                                         .clickable { onToggleDraft(draft.id) },
                                 ) {
                                     Row(

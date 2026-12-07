@@ -67,6 +67,8 @@ fun StudyInfoDialog(
     if (!open) return
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(24.dp),
         icon = {
             Icon(
                 imageVector = Icons.Filled.Info,
@@ -148,6 +150,8 @@ fun AddSubjectDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(24.dp),
         title = { Text("নতুন বিষয় যোগ করুন", style = MaterialTheme.typography.titleMedium) },
         text = {
             Column(
@@ -200,7 +204,7 @@ fun AddSubjectDialog(
                                             Surface(
                                                 shape = RoundedCornerShape(10.dp),
                                                 color = MaterialTheme.colorScheme.surface,
-                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                                border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.outlineVariant),
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .clickable(enabled = !item.isApplied) {
@@ -401,6 +405,8 @@ fun StudyGoalDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(24.dp),
         title = { Text("পড়ার লক্ষ্য ও গতি নির্ধারণ", style = MaterialTheme.typography.titleMedium) },
         text = {
             Column(
@@ -484,8 +490,8 @@ fun StudyGoalDialog(
                             shape = RoundedCornerShape(12.dp),
                             color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
                             border = BorderStroke(
-                                1.dp,
-                                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                width = if (selected) 1.4.dp else 0.85.dp,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -556,6 +562,8 @@ fun ConfirmDestructiveDialog(
     if (!open) return
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(24.dp),
         title = { Text(title, style = MaterialTheme.typography.titleMedium) },
         text = {
             Text(
@@ -592,8 +600,8 @@ fun SelectableChoiceChip(
         shape = RoundedCornerShape(12.dp),
         color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
         border = BorderStroke(
-            1.dp,
-            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+            width = if (selected) 1.4.dp else 0.85.dp,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
         ),
         modifier = modifier
             .minimumInteractiveComponentSize()

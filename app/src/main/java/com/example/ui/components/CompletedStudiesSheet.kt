@@ -110,6 +110,7 @@ fun CompletedStudiesSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -192,14 +193,18 @@ fun CompletedStudiesSheet(
                         .heightIn(max = 460.dp),
                 ) {
                     if (displayedTodayRecs.isNotEmpty()) {
-                        item(key = "header_today_completed") {
+                        item(key = "header_today_completed", contentType = "section_header") {
                             Text(
                                 text = "আজকের টার্গেট থেকে সম্পন্ন (${GuidanceEngine.toBanglaDigits(displayedTodayRecs.size)}টি)",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.primary,
                             )
                         }
-                        items(displayedTodayRecs, key = { "today_done_${it.chapterId}" }) { rec ->
+                        items(
+                            items = displayedTodayRecs,
+                            key = { "today_done_${it.chapterId}" },
+                            contentType = { "completed_today_card" },
+                        ) { rec ->
                             CompletedTodayRecCard(
                                 rec = rec,
                                 verifiedBg = semantic.verifiedBg,
@@ -217,7 +222,7 @@ fun CompletedStudiesSheet(
                     }
 
                     if (displayedChapters.isNotEmpty()) {
-                        item(key = "header_completed_chapters") {
+                        item(key = "header_completed_chapters", contentType = "section_header") {
                             Text(
                                 text = if (selectedFilter == 2) {
                                     "সব সম্পন্ন অধ্যায় (${GuidanceEngine.toBanglaDigits(displayedChapters.size)}টি)"
@@ -229,7 +234,11 @@ fun CompletedStudiesSheet(
                                 modifier = Modifier.padding(top = if (displayedTodayRecs.isNotEmpty()) 4.dp else 0.dp),
                             )
                         }
-                        items(displayedChapters, key = { "done_ch_${it.id}" }) { chapter ->
+                        items(
+                            items = displayedChapters,
+                            key = { "done_ch_${it.id}" },
+                            contentType = { "completed_chapter_card" },
+                        ) { chapter ->
                             CompletedChapterRestoreCard(
                                 chapter = chapter,
                                 subject = subjectsById[chapter.subjectId],
@@ -247,7 +256,7 @@ fun CompletedStudiesSheet(
                     }
 
                     if (displayedPartialChapters.isNotEmpty()) {
-                        item(key = "header_partial_topics") {
+                        item(key = "header_partial_topics", contentType = "section_header") {
                             Text(
                                 text = "অধ্যায়ের শেষ করা টপিকসমূহ (${GuidanceEngine.toBanglaDigits(displayedPartialChapters.size)}টি অধ্যায়)",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
@@ -255,8 +264,14 @@ fun CompletedStudiesSheet(
                                 modifier = Modifier.padding(top = 4.dp),
                             )
                         }
-                        items(displayedPartialChapters, key = { "partial_ch_${it.id}" }) { chapter ->
-                            val doneTopics = topicsByChapter[chapter.id].orEmpty().filter { it.isCompleted }
+                        items(
+                            items = displayedPartialChapters,
+                            key = { "partial_ch_${it.id}" },
+                            contentType = { "completed_partial_card" },
+                        ) { chapter ->
+                            val doneTopics = remember(topicsByChapter, chapter.id) {
+                                topicsByChapter[chapter.id].orEmpty().filter { it.isCompleted }
+                            }
                             CompletedPartialTopicsCard(
                                 chapter = chapter,
                                 subject = subjectsById[chapter.subjectId],

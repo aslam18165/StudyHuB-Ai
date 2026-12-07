@@ -45,6 +45,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -251,17 +254,29 @@ fun LiveAiQuizRunnerCard(
     val textMerge = LocalStudyTextMerge.current
     val safeIndex = currentIndex.coerceIn(0, maxOf(0, drafts.lastIndex))
     val activeDraft = drafts[safeIndex]
-    val answeredCount = drafts.count { selectedAnswers.containsKey(it.id) }
-    val correctCount = drafts.count { d ->
-        val ans = selectedAnswers[d.id] ?: return@count false
-        ans.equals(d.correctAnswer.trim(), ignoreCase = true)
+    val answeredCount by remember(drafts) {
+        derivedStateOf { drafts.count { selectedAnswers.containsKey(it.id) } }
     }
-    val wrongDrafts = drafts.filter { d ->
-        val ans = selectedAnswers[d.id] ?: return@filter false
-        !ans.equals(d.correctAnswer.trim(), ignoreCase = true)
+    val correctCount by remember(drafts) {
+        derivedStateOf {
+            drafts.count { d ->
+                val ans = selectedAnswers[d.id] ?: return@count false
+                ans.equals(d.correctAnswer.trim(), ignoreCase = true)
+            }
+        }
     }
-    val allSaved = drafts.all { it.id in savedDraftIds }
-    val wrongUnsavedCount = wrongDrafts.count { it.id !in savedDraftIds }
+    val wrongDrafts by remember(drafts) {
+        derivedStateOf {
+            drafts.filter { d ->
+                val ans = selectedAnswers[d.id] ?: return@filter false
+                !ans.equals(d.correctAnswer.trim(), ignoreCase = true)
+            }
+        }
+    }
+    val allSaved = remember(drafts, savedDraftIds) { drafts.all { it.id in savedDraftIds } }
+    val wrongUnsavedCount = remember(wrongDrafts, savedDraftIds) {
+        wrongDrafts.count { it.id !in savedDraftIds }
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(textMerge.cardSpacing)) {
         Card(
@@ -299,11 +314,17 @@ fun LiveAiQuizRunnerCard(
                         .fillMaxWidth()
                         .height(7.dp)
                         .clip(CircleShape),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f),
                     strokeCap = StrokeCap.Round,
                 )
 
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    itemsIndexed(drafts) { idx, d ->
+                    itemsIndexed(
+                        items = drafts,
+                        key = { _, d -> d.id },
+                        contentType = { _, _ -> "ai_quiz_q_pill" },
+                    ) { idx, d ->
                         val ans = selectedAnswers[d.id]
                         val isCur = idx == safeIndex
                         val pillBg = when {
@@ -398,6 +419,7 @@ fun LiveAiQuizRunnerCard(
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.primaryContainer,
+                border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(

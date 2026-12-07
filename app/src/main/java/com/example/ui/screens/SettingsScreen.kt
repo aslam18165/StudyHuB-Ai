@@ -148,7 +148,7 @@ fun SettingsScreen(
             .statusBarsPadding()
             .testTag("settings_screen"),
     ) {
-        item {
+        item(key = "settings_header", contentType = "header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -171,7 +171,7 @@ fun SettingsScreen(
         }
 
         if (uiState.backupFeedbackState is AiTaskState.Success || uiState.backupFeedbackState is AiTaskState.Error) {
-            item {
+            item(key = "settings_backup_banner", contentType = "feedback") {
                 val isError = uiState.backupFeedbackState is AiTaskState.Error
                 val msg = when (val fb = uiState.backupFeedbackState) {
                     is AiTaskState.Success -> fb.data
@@ -201,16 +201,18 @@ fun SettingsScreen(
             }
         }
 
-        item {
+        item(key = "settings_customize_ui_card", contentType = "customize_card") {
             val effects = uiState.preferences.uiEffects
-            val activeFeatures = buildList {
-                if (effects.cardTransparency > 0.01f) {
-                    add("কার্ড স্বচ্ছতা ${(effects.cardTransparency * 100f).toInt()}%")
+            val activeFeatures = remember(effects) {
+                buildList {
+                    if (effects.cardTransparency > 0.01f) {
+                        add("কার্ড স্বচ্ছতা ${(effects.cardTransparency * 100f).toInt()}%")
+                    }
+                    if (effects.edgeGlowEnabled) add("এজ গ্লো")
+                    if (effects.gradientLightingEnabled) add("গ্র্যাডিয়েন্ট")
+                    if (effects.glassmorphismEnabled) add("গ্লাস ব্লার")
+                    if (effects.touchSpotlightEnabled) add("স্পটলাইট")
                 }
-                if (effects.edgeGlowEnabled) add("এজ গ্লো")
-                if (effects.gradientLightingEnabled) add("গ্র্যাডিয়েন্ট")
-                if (effects.glassmorphismEnabled) add("গ্লাস ব্লার")
-                if (effects.touchSpotlightEnabled) add("স্পটলাইট")
             }
             Card(
                 onClick = onOpenUiCustomization,
@@ -251,12 +253,12 @@ fun SettingsScreen(
                             )
                             Surface(
                                 shape = CircleShape,
-                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                color = MaterialTheme.colorScheme.primaryContainer,
                             ) {
                                 Text(
                                     text = effects.preset.labelBn,
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                 )
                             }
@@ -280,7 +282,7 @@ fun SettingsScreen(
             }
         }
 
-        item {
+        item(key = "settings_theme_and_text", contentType = "theme_card") {
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = studyCardColors(),
@@ -327,8 +329,8 @@ fun SettingsScreen(
                                     color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
                                     contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                                     border = BorderStroke(
-                                        1.dp,
-                                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                        width = if (selected) 1.4.dp else 0.85.dp,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                                     ),
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
@@ -370,7 +372,10 @@ fun SettingsScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
                                 contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+                                border = BorderStroke(
+                                    width = if (selected) 1.4.dp else 0.85.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                ),
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .clip(RoundedCornerShape(12.dp))
@@ -471,8 +476,8 @@ fun SettingsScreen(
                                         MaterialTheme.colorScheme.onSurface
                                     },
                                     border = BorderStroke(
-                                        1.dp,
-                                        if (selected) {
+                                        width = if (selected) 1.4.dp else 0.85.dp,
+                                        color = if (selected) {
                                             MaterialTheme.colorScheme.primary
                                         } else {
                                             MaterialTheme.colorScheme.outlineVariant
@@ -576,7 +581,7 @@ fun SettingsScreen(
             }
         }
 
-        item {
+        item(key = "settings_nav_card", contentType = "nav_card") {
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = studyCardColors(),
@@ -614,7 +619,7 @@ fun SettingsScreen(
             }
         }
 
-        item {
+        item(key = "settings_quick_modes", contentType = "quick_modes") {
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = studyCardColors(),
@@ -697,7 +702,7 @@ fun SettingsScreen(
             }
         }
 
-        item {
+        item(key = "settings_backup_and_reset", contentType = "backup_card") {
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = studyCardColors(),
@@ -911,7 +916,20 @@ private fun SettingsNavRow(
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 10.dp),
     ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(19.dp),
+            )
+        }
         Column(modifier = Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -99,6 +99,9 @@ fun MySubjectsScreen(
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { showAddDialog = true },
+                shape = RoundedCornerShape(18.dp),
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
                 icon = { Icon(Icons.Filled.Add, contentDescription = null) },
                 text = { Text("নতুন বিষয়") },
                 modifier = Modifier.navigationBarsPadding(),
@@ -115,7 +118,7 @@ fun MySubjectsScreen(
                 .statusBarsPadding()
                 .testTag("my_subjects_screen"),
         ) {
-            item {
+            item(key = "my_subjects_header", contentType = "header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -133,7 +136,7 @@ fun MySubjectsScreen(
                 }
             }
 
-            item {
+            item(key = "my_subjects_search", contentType = "search_bar") {
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
@@ -145,10 +148,14 @@ fun MySubjectsScreen(
                 )
             }
 
-            item {
+            item(key = "my_subjects_filters", contentType = "filter_bar") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(MY_SUBJECT_FILTERS) { filter ->
+                        items(
+                            items = MY_SUBJECT_FILTERS,
+                            key = { it },
+                            contentType = { "my_subject_filter_chip" },
+                        ) { filter ->
                             SelectableChoiceChip(
                                 label = filter,
                                 selected = selectedFilter == filter,
@@ -192,7 +199,7 @@ fun MySubjectsScreen(
             }
 
             if (filtered.isEmpty()) {
-                item {
+                item(key = "my_subjects_empty", contentType = "empty_card") {
                     EmptyStateCard(
                         icon = Icons.Filled.MenuBook,
                         title = "কোনো বিষয় পাওয়া যায়নি",
@@ -200,7 +207,11 @@ fun MySubjectsScreen(
                     )
                 }
             } else {
-                items(filtered, key = { it.subject.id }) { stat ->
+                items(
+                    items = filtered,
+                    key = { it.subject.id },
+                    contentType = { "my_subject_card" },
+                ) { stat ->
                     val sub = stat.subject
                     Card(
                         onClick = { onOpenSubject(sub.id) },

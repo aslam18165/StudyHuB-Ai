@@ -19,45 +19,45 @@ data class StudySemanticColors(
 )
 
 val LightSemanticColors = StudySemanticColors(
-    verifiedFg = Color(0xFF15803D),
-    verifiedBg = Color(0xFFDCFCE7),
+    verifiedFg = Color(0xFF087F68),
+    verifiedBg = Color(0xFFDDF3EC),
     unverifiedFg = Color(0xFFB45309),
     unverifiedBg = Color(0xFFFEF3C7),
-    aiFg = Color(0xFF1D4ED8),
-    aiBg = Color(0xFFDBEAFE),
+    aiFg = Color(0xFF0F6B5B),
+    aiBg = Color(0xFFE6F6F1),
 )
 
 val DarkSemanticColors = StudySemanticColors(
-    verifiedFg = Color(0xFF86EFAC),
-    verifiedBg = Color(0xFF14532D),
+    verifiedFg = Color(0xFF6EE7B7),
+    verifiedBg = Color(0xFF134E3F),
     unverifiedFg = Color(0xFFFCD34D),
-    unverifiedBg = Color(0xFF78350F),
-    aiFg = Color(0xFF93C5FD),
-    aiBg = Color(0xFF1E3A8A),
+    unverifiedBg = Color(0xFF5D3A08),
+    aiFg = Color(0xFF8CE6D0),
+    aiBg = Color(0xFF153B33),
 )
 
 val LocalStudySemanticColors = staticCompositionLocalOf { LightSemanticColors }
 
-private val LightBackground = Color(0xFFF7F8FA)
-private val LightOnBackground = Color(0xFF181B20)
+private val LightBackground = Color(0xFFF4F8F6)
+private val LightOnBackground = Color(0xFF0F201B)
 private val LightSurface = Color(0xFFFFFFFF)
-private val LightOnSurface = Color(0xFF181B20)
-private val LightSurfaceVariant = Color(0xFFECEEF3)
-private val LightOnSurfaceVariant = Color(0xFF5A606A)
-private val LightOutline = Color(0xFFD6DAE2)
-private val LightOutlineVariant = Color(0xFFE1E4EC)
+private val LightOnSurface = Color(0xFF0F201B)
+private val LightSurfaceVariant = Color(0xFFE9F2EE)
+private val LightOnSurfaceVariant = Color(0xFF4A625B)
+private val LightOutline = Color(0xFFC5DCD4)
+private val LightOutlineVariant = Color(0xFFDCEBE5)
 private val LightError = Color(0xFFBA1A1A)
 private val LightErrorContainer = Color(0xFFFFDAD6)
 private val LightOnErrorContainer = Color(0xFF410002)
 
-private val DarkBackground = Color(0xFF101317)
-private val DarkOnBackground = Color(0xFFE8ECF2)
-private val DarkSurface = Color(0xFF181C22)
-private val DarkOnSurface = Color(0xFFE8ECF2)
-private val DarkSurfaceVariant = Color(0xFF232932)
-private val DarkOnSurfaceVariant = Color(0xFFA8B0BC)
-private val DarkOutline = Color(0xFF343B46)
-private val DarkOutlineVariant = Color(0xFF2B313B)
+private val DarkBackground = Color(0xFF101B18)
+private val DarkOnBackground = Color(0xFFE7F2EE)
+private val DarkSurface = Color(0xFF162521)
+private val DarkOnSurface = Color(0xFFE7F2EE)
+private val DarkSurfaceVariant = Color(0xFF1E322C)
+private val DarkOnSurfaceVariant = Color(0xFFA2BDB5)
+private val DarkOutline = Color(0xFF2D4740)
+private val DarkOutlineVariant = Color(0xFF233933)
 private val DarkError = Color(0xFFFFB4AB)
 private val DarkErrorContainer = Color(0xFF93000A)
 private val DarkOnErrorContainer = Color(0xFFFFDAD6)
@@ -71,10 +71,10 @@ val IndigoLightScheme = lightColorScheme(
     onSecondary = Color.White,
     secondaryContainer = Color(0xFFFEF3C7),
     onSecondaryContainer = Color(0xFF451A03),
-    tertiary = Color(0xFF0F6B5B),
+    tertiary = Color(0xFF087F68),
     onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFC8EFE5),
-    onTertiaryContainer = Color(0xFF052E26),
+    tertiaryContainer = Color(0xFFDDF3EC),
+    onTertiaryContainer = Color(0xFF042D24),
     background = LightBackground,
     onBackground = LightOnBackground,
     surface = LightSurface,
@@ -97,10 +97,10 @@ val IndigoDarkScheme = darkColorScheme(
     onSecondary = Color(0xFF452400),
     secondaryContainer = Color(0xFF5D3A08),
     onSecondaryContainer = Color(0xFFFDE68A),
-    tertiary = Color(0xFF7CD9C4),
-    onTertiary = Color(0xFF00382E),
-    tertiaryContainer = Color(0xFF0C4A3F),
-    onTertiaryContainer = Color(0xFFA9F4E2),
+    tertiary = Color(0xFF6EE7B7),
+    onTertiary = Color(0xFF04382C),
+    tertiaryContainer = Color(0xFF0D4E40),
+    onTertiaryContainer = Color(0xFFDDF3EC),
     background = DarkBackground,
     onBackground = DarkOnBackground,
     surface = DarkSurface,
@@ -114,26 +114,58 @@ val IndigoDarkScheme = darkColorScheme(
     onErrorContainer = DarkOnErrorContainer,
 )
 
-val EmeraldLightScheme = IndigoLightScheme.copy(
-    primary = Color(0xFF0F6B5B),
+val EmeraldLightScheme = lightColorScheme(
+    primary = Color(0xFF087F68),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFC8EFE5),
-    onPrimaryContainer = Color(0xFF052E26),
-    tertiary = Color(0xFF355C7D),
+    primaryContainer = Color(0xFFDDF3EC),
+    onPrimaryContainer = Color(0xFF042E25),
+    secondary = Color(0xFF2C6B5E),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFDDF3EC),
+    onSecondaryContainer = Color(0xFF0A332A),
+    tertiary = Color(0xFF1E6B7B),
     onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFD8E8F8),
-    onTertiaryContainer = Color(0xFF0B253A),
+    tertiaryContainer = Color(0xFFD8EFF5),
+    onTertiaryContainer = Color(0xFF082A33),
+    background = LightBackground,
+    onBackground = LightOnBackground,
+    surface = LightSurface,
+    onSurface = LightOnSurface,
+    surfaceVariant = LightSurfaceVariant,
+    onSurfaceVariant = LightOnSurfaceVariant,
+    outline = LightOutline,
+    outlineVariant = LightOutlineVariant,
+    error = LightError,
+    onError = Color.White,
+    errorContainer = LightErrorContainer,
+    onErrorContainer = LightOnErrorContainer,
 )
 
-val EmeraldDarkScheme = IndigoDarkScheme.copy(
-    primary = Color(0xFF7CD9C4),
-    onPrimary = Color(0xFF00382E),
-    primaryContainer = Color(0xFF0C4A3F),
-    onPrimaryContainer = Color(0xFFA9F4E2),
-    tertiary = Color(0xFFA6CBE8),
-    onTertiary = Color(0xFF0D2E48),
-    tertiaryContainer = Color(0xFF234663),
-    onTertiaryContainer = Color(0xFFD8E8F8),
+val EmeraldDarkScheme = darkColorScheme(
+    primary = Color(0xFF5AD9BC),
+    onPrimary = Color(0xFF03382C),
+    primaryContainer = Color(0xFF0E4F41),
+    onPrimaryContainer = Color(0xFFDDF3EC),
+    secondary = Color(0xFF93D9C7),
+    onSecondary = Color(0xFF0B372D),
+    secondaryContainer = Color(0xFF194B40),
+    onSecondaryContainer = Color(0xFFDDF3EC),
+    tertiary = Color(0xFF83D0E2),
+    onTertiary = Color(0xFF083540),
+    tertiaryContainer = Color(0xFF154B58),
+    onTertiaryContainer = Color(0xFFD8EFF5),
+    background = DarkBackground,
+    onBackground = DarkOnBackground,
+    surface = DarkSurface,
+    onSurface = DarkOnSurface,
+    surfaceVariant = DarkSurfaceVariant,
+    onSurfaceVariant = DarkOnSurfaceVariant,
+    outline = DarkOutline,
+    outlineVariant = DarkOutlineVariant,
+    error = DarkError,
+    onError = Color(0xFF690005),
+    errorContainer = DarkErrorContainer,
+    onErrorContainer = DarkOnErrorContainer,
 )
 
 val PurpleLightScheme = IndigoLightScheme.copy(
@@ -349,7 +381,7 @@ val Material3ClassicDarkScheme = darkColorScheme(
 
 fun swatchColorForPreset(preset: ThemeColorPreset): Color = when (preset) {
     ThemeColorPreset.DYNAMIC, ThemeColorPreset.INDIGO -> Color(0xFF3953B5)
-    ThemeColorPreset.EMERALD -> Color(0xFF0F6B5B)
+    ThemeColorPreset.EMERALD -> Color(0xFF087F68)
     ThemeColorPreset.PURPLE -> Color(0xFF6750A4)
     ThemeColorPreset.TEAL -> Color(0xFF00677D)
     ThemeColorPreset.AMBER -> Color(0xFF9C4D00)

@@ -32,8 +32,8 @@ private val Context.studyPrefsDataStore: DataStore<Preferences> by preferencesDa
 @Immutable
 data class StudyPreferencesData(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val materialThemeStyle: MaterialThemeStyle = MaterialThemeStyle.MATERIAL_YOU,
-    val themeColorPreset: ThemeColorPreset = ThemeColorPreset.DYNAMIC,
+    val materialThemeStyle: MaterialThemeStyle = MaterialThemeStyle.CUSTOM_ACCENT,
+    val themeColorPreset: ThemeColorPreset = ThemeColorPreset.EMERALD,
     val textMergeMode: TextMergeMode = TextMergeMode.OFF,
     val lastActiveTextMergeMode: TextMergeMode = TextMergeMode.COMPACT,
     val dailyIntensity: DailyIntensity = DailyIntensity.BALANCED,
@@ -83,7 +83,7 @@ class StudyPreferencesStore(context: Context) {
         } ?: ThemeMode.SYSTEM
         val preset = prefs[Keys.THEME_COLOR_PRESET]?.let { raw ->
             ThemeColorPreset.entries.firstOrNull { it.name == raw }
-        } ?: ThemeColorPreset.DYNAMIC
+        } ?: ThemeColorPreset.EMERALD
         val materialStyle = prefs[Keys.MATERIAL_THEME_STYLE]?.let { raw ->
             MaterialThemeStyle.entries.firstOrNull { it.name == raw }
         } ?: if (preset == ThemeColorPreset.DYNAMIC) {
@@ -167,7 +167,7 @@ class StudyPreferencesStore(context: Context) {
             } else if (style == MaterialThemeStyle.CUSTOM_ACCENT &&
                 prefs[Keys.THEME_COLOR_PRESET] == ThemeColorPreset.DYNAMIC.name
             ) {
-                prefs[Keys.THEME_COLOR_PRESET] = ThemeColorPreset.INDIGO.name
+                prefs[Keys.THEME_COLOR_PRESET] = ThemeColorPreset.EMERALD.name
             }
         }
     }
@@ -465,6 +465,9 @@ class AiResponseCacheStore(context: Context) {
         saveEntries(remaining)
     }
 
+    @Volatile
+    private var inMemoryEntries: List<CacheEntry>? = null
+
     @Synchronized
     fun getPersistentJsonObject(key: String): JSONObject? {
         val raw = persistentPrefs.getString(key, null) ?: return null
@@ -473,12 +476,12 @@ class AiResponseCacheStore(context: Context) {
 
     @Synchronized
     fun putPersistentJsonObject(key: String, obj: JSONObject) {
-        persistentPrefs.edit().putString(key, obj.toString()).commit()
+        persistentPrefs.edit().putString(key, obj.toString()).apply()
     }
 
     @Synchronized
     fun removePersistentKey(key: String) {
-        persistentPrefs.edit().remove(key).commit()
+        persistentPrefs.edit().remove(key).apply()
     }
 
     @Synchronized
@@ -496,6 +499,7 @@ class AiResponseCacheStore(context: Context) {
 
     @Synchronized
     fun clearAll() {
+        inMemoryEntries = emptyList()
         prefs.edit().clear().apply()
     }
 
@@ -516,24 +520,39 @@ class AiResponseCacheStore(context: Context) {
     }
 
     private fun loadValidEntries(nowMs: Long): List<CacheEntry> {
-        val raw = prefs.getString(KEY_ENTRIES, null) ?: return emptyList()
-        return runCatching {
-            val arr = JSONArray(raw)
-            buildList {
-                for (i in 0 until arr.length()) {
-                    val item = arr.optJSONObject(i) ?: continue
-                    val k = item.optString("key")
-                    val p = item.optString("payload")
-                    val cachedAt = item.optLong("cachedAt", 0L)
-                    if (k.isNotBlank() && p.isNotBlank() && nowMs - cachedAt <= AI_CACHE_TTL_MS) {
-                        add(CacheEntry(k, p, cachedAt))
+        val cached = inMemoryEntries
+        if (cached != null) {
+            val fresh = cached.filter { nowMs - it.cachedAt <= AI_CACHE_TTL_MS }
+            if (fresh.size != cached.size) {
+                inMemoryEntries = fresh
+            }
+            return fresh
+        }
+        val raw = prefs.getString(KEY_ENTRIES, null)
+        val parsed = if (raw == null) {
+            emptyList()
+        } else {
+            runCatching {
+                val arr = JSONArray(raw)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val item = arr.optJSONObject(i) ?: continue
+                        val k = item.optString("key")
+                        val p = item.optString("payload")
+                        val cachedAt = item.optLong("cachedAt", 0L)
+                        if (k.isNotBlank() && p.isNotBlank() && nowMs - cachedAt <= AI_CACHE_TTL_MS) {
+                            add(CacheEntry(k, p, cachedAt))
+                        }
                     }
                 }
-            }
-        }.getOrElse { emptyList() }
+            }.getOrElse { emptyList() }
+        }
+        inMemoryEntries = parsed
+        return parsed
     }
 
     private fun saveEntries(entries: List<CacheEntry>) {
+        inMemoryEntries = entries
         val arr = JSONArray()
         entries.forEach { entry ->
             arr.put(
