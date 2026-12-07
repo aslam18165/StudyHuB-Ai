@@ -17,11 +17,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -44,7 +48,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.local.GuidanceEngine
+import com.example.domain.AiContextSuggestionBundle
+import com.example.domain.AiSuggestionItem
+import com.example.domain.AiTaskState
 import com.example.domain.DailyIntensity
+import com.example.domain.SubjectDifficulty
 import kotlin.math.ceil
 import kotlin.math.max
 
@@ -115,6 +123,10 @@ fun AddSubjectDialog(
     open: Boolean,
     onDismiss: () -> Unit,
     onConfirm: (name: String, paper: String, category: String, code: String) -> Unit,
+    onConfirmWithDifficulty: ((name: String, paper: String, category: String, code: String, difficulty: SubjectDifficulty) -> Unit)? = null,
+    aiSuggestionState: AiTaskState<AiContextSuggestionBundle> = AiTaskState.Idle,
+    onRequestAiSuggestions: (() -> Unit)? = null,
+    onApplyAiSuggestion: ((AiSuggestionItem) -> Unit)? = null,
 ) {
     if (!open) return
 
@@ -122,6 +134,7 @@ fun AddSubjectDialog(
     var paper by remember { mutableStateOf("১ম পত্র") }
     var category by remember { mutableStateOf("ব্যবসায় শিক্ষা") }
     var code by remember { mutableStateOf("") }
+    var difficulty by remember { mutableStateOf(SubjectDifficulty.MEDIUM) }
 
     LaunchedEffect(open) {
         if (open) {
@@ -129,6 +142,7 @@ fun AddSubjectDialog(
             paper = "১ম পত্র"
             category = "ব্যবসায় শিক্ষা"
             code = ""
+            difficulty = SubjectDifficulty.MEDIUM
         }
     }
 
@@ -140,6 +154,118 @@ fun AddSubjectDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.verticalScroll(rememberScrollState()),
             ) {
+                if (onRequestAiSuggestions != null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(
+                            onClick = onRequestAiSuggestions,
+                            enabled = aiSuggestionState !is AiTaskState.Loading,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("dialog_subject_ai_suggestion_button"),
+                        ) {
+                            if (aiSuggestionState is AiTaskState.Loading) {
+                                CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            }
+                            Spacer(Modifier.size(6.dp))
+                            Text(
+                                if (aiSuggestionState is AiTaskState.Loading) {
+                                    "বিষয় বিশ্লেষণ হচ্ছে..."
+                                } else {
+                                    "AI Suggestion (প্রয়োজনীয় বিষয় খুঁজুন)"
+                                }
+                            )
+                        }
+
+                        if (aiSuggestionState is AiTaskState.Success) {
+                            val items = aiSuggestionState.data.items
+                            if (items.isNotEmpty()) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.padding(10.dp),
+                                    ) {
+                                        Text(
+                                            text = aiSuggestionState.data.summaryBn,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        items.take(3).forEach { item ->
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = MaterialTheme.colorScheme.surface,
+                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable(enabled = !item.isApplied) {
+                                                        name = item.subjectName.ifBlank { item.titleBn }
+                                                        if (item.subjectPaper.isNotBlank()) paper = item.subjectPaper
+                                                        if (item.subjectCategory.isNotBlank()) category = item.subjectCategory
+                                                        if (item.subjectCode.isNotBlank()) code = item.subjectCode
+                                                        difficulty = item.suggestedDifficulty
+                                                    },
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = item.titleBn,
+                                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                            color = MaterialTheme.colorScheme.onSurface,
+                                                        )
+                                                        Text(
+                                                            text = "${item.suggestedDifficulty.labelBn} • ${item.reasonBn}",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        )
+                                                    }
+                                                    TextButton(
+                                                        enabled = !item.isApplied,
+                                                        onClick = {
+                                                            if (onApplyAiSuggestion != null) {
+                                                                onApplyAiSuggestion(item)
+                                                            } else {
+                                                                onConfirmWithDifficulty?.invoke(
+                                                                    item.subjectName.ifBlank { item.titleBn },
+                                                                    item.subjectPaper,
+                                                                    item.subjectCategory,
+                                                                    item.subjectCode.ifBlank { "কাস্টম" },
+                                                                    item.suggestedDifficulty,
+                                                                ) ?: onConfirm(
+                                                                    item.subjectName.ifBlank { item.titleBn },
+                                                                    item.subjectPaper,
+                                                                    item.subjectCategory,
+                                                                    item.subjectCode.ifBlank { "কাস্টম" },
+                                                                )
+                                                            }
+                                                        },
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = if (item.isApplied) Icons.Filled.Check else Icons.Filled.Add,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(14.dp),
+                                                        )
+                                                        Text(if (item.isApplied) " যুক্ত" else " ১-ট্যাপ যোগ")
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -190,6 +316,27 @@ fun AddSubjectDialog(
                     }
                 }
 
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "কঠিনতা (সহজ / মাঝারি / কঠিন)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        SubjectDifficulty.entries.forEach { diff ->
+                            SelectableChoiceChip(
+                                label = diff.labelBn,
+                                selected = difficulty == diff,
+                                onClick = { difficulty = diff },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+
                 OutlinedTextField(
                     value = code,
                     onValueChange = { code = it },
@@ -208,7 +355,12 @@ fun AddSubjectDialog(
                 onClick = {
                     val clean = name.trim()
                     if (clean.isNotEmpty()) {
-                        onConfirm(clean, paper, category, code.trim().ifEmpty { "কাস্টম" })
+                        val cleanCode = code.trim().ifEmpty { "কাস্টম" }
+                        if (onConfirmWithDifficulty != null) {
+                            onConfirmWithDifficulty(clean, paper, category, cleanCode, difficulty)
+                        } else {
+                            onConfirm(clean, paper, category, cleanCode)
+                        }
                     }
                 },
                 modifier = Modifier.testTag("confirm_add_subject_button"),

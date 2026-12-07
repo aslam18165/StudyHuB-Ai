@@ -1,5 +1,6 @@
 package com.example.data.local
 
+import androidx.compose.runtime.Immutable
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -8,6 +9,7 @@ import com.example.domain.ChapterPriority
 import com.example.domain.QuestionType
 import com.example.domain.VerificationStatus
 
+@Immutable
 @Entity(tableName = "subjects")
 data class SubjectEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -19,6 +21,7 @@ data class SubjectEntity(
     val isStarterTemplate: Boolean,
 )
 
+@Immutable
 @Entity(
     tableName = "chapters",
     foreignKeys = [
@@ -46,6 +49,7 @@ data class ChapterEntity(
     val priorityLevel: ChapterPriority = ChapterPriority.NORMAL,
 )
 
+@Immutable
 @Entity(
     tableName = "syllabus_topics",
     foreignKeys = [
@@ -69,6 +73,7 @@ data class SyllabusTopicEntity(
     val orderIndex: Int,
 )
 
+@Immutable
 @Entity(
     tableName = "flashcards",
     foreignKeys = [
@@ -91,6 +96,7 @@ data class FlashcardEntity(
     val updatedAt: Long = 0L,
 )
 
+@Immutable
 @Entity(
     tableName = "practice_questions",
     foreignKeys = [
@@ -120,6 +126,7 @@ data class PracticeQuestionEntity(
     val needsRevision: Boolean = false,
 )
 
+@Immutable
 @Entity(tableName = "study_activity_days")
 data class StudyActivityDayEntity(
     @PrimaryKey val dateKey: String,

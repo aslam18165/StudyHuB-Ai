@@ -52,16 +52,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.data.local.GuidanceEngine
+import com.example.domain.AiSuggestionSurface
+import com.example.domain.AiTaskState
 import com.example.domain.SubjectWithStats
 import com.example.ui.StudyHubUiState
 import com.example.ui.StudyHubViewModel
 import com.example.ui.components.AddSubjectDialog
+import com.example.ui.components.AiSuggestionButton
+import com.example.ui.components.AiSuggestionPreviewCard
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.InfoIconButton
 import com.example.ui.components.LabeledProgressBar
 import com.example.ui.components.PaperBadge
 import com.example.ui.components.SelectableChoiceChip
 import com.example.ui.components.StudyInfoDialog
+import com.example.ui.components.SubjectDifficultyBadge
 import com.example.ui.components.studyCardBorder
 import com.example.ui.components.studyCardColors
 import com.example.ui.components.studyCardGlow
@@ -82,6 +87,7 @@ fun SubjectsScreen(
     var searchQuery by remember { mutableStateOf("") }
     var showAddDialog by remember { mutableStateOf(false) }
     var showInfoDialog by remember { mutableStateOf(false) }
+    val subjectsSugState = uiState.suggestionStateFor(AiSuggestionSurface.SUBJECTS)
 
     val filteredSubjects = remember(uiState.subjectsWithStats, selectedFilter, searchQuery) {
         val query = searchQuery.trim().lowercase()
@@ -139,7 +145,7 @@ fun SubjectsScreen(
                 verticalArrangement = Arrangement.spacedBy(textMerge.cardSpacing),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                item {
+                item(key = "subjects_header", contentType = "header") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -177,7 +183,7 @@ fun SubjectsScreen(
                     }
                 }
 
-                item {
+                item(key = "subjects_search", contentType = "search_bar") {
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
@@ -191,21 +197,55 @@ fun SubjectsScreen(
                     )
                 }
 
-                item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(SUBJECT_FILTERS) { filter ->
-                            SelectableChoiceChip(
-                                label = filter,
-                                selected = selectedFilter == filter,
-                                onClick = { selectedFilter = filter },
-                                modifier = Modifier.testTag("subject_filter_$filter"),
+                item(key = "subjects_filters_and_ai", contentType = "filter_bar") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(SUBJECT_FILTERS, key = { it }) { filter ->
+                                SelectableChoiceChip(
+                                    label = filter,
+                                    selected = selectedFilter == filter,
+                                    onClick = { selectedFilter = filter },
+                                    modifier = Modifier.testTag("subject_filter_$filter"),
+                                )
+                            }
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "বই বিশ্লেষণ করে বাকি বিষয় খুঁজুন",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                            AiSuggestionButton(
+                                label = "AI Suggestion",
+                                isLoading = subjectsSugState is AiTaskState.Loading,
+                                onClick = { viewModel.requestContextualAiSuggestions(AiSuggestionSurface.SUBJECTS) },
+                                testTag = "subjects_ai_suggestion_button",
                             )
                         }
+                        AiSuggestionPreviewCard(
+                            state = subjectsSugState,
+                            onRefresh = {
+                                viewModel.requestContextualAiSuggestions(
+                                    surface = AiSuggestionSurface.SUBJECTS,
+                                    forceRefresh = true,
+                                )
+                            },
+                            onDismiss = { viewModel.dismissContextualAiSuggestions(AiSuggestionSurface.SUBJECTS) },
+                            onApplyItem = { item ->
+                                viewModel.applyContextualAiSuggestion(AiSuggestionSurface.SUBJECTS, item)
+                            },
+                            testTagPrefix = "subjects",
+                        )
                     }
                 }
 
                 if (rows.isEmpty()) {
-                    item {
+                    item(key = "subjects_empty", contentType = "empty_card") {
                         EmptyStateCard(
                             icon = Icons.Filled.MenuBook,
                             title = "কোনো বিষয় পাওয়া যায়নি",
@@ -213,7 +253,11 @@ fun SubjectsScreen(
                         )
                     }
                 } else {
-                    items(rows) { rowItems ->
+                    items(
+                        items = rows,
+                        key = { it.first().subject.id },
+                        contentType = { "subject_row" },
+                    ) { rowItems ->
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.fillMaxWidth(),
@@ -241,6 +285,17 @@ fun SubjectsScreen(
         onConfirm = { name, paper, category, code ->
             viewModel.addSubject(name, paper, category, code)
             showAddDialog = false
+        },
+        onConfirmWithDifficulty = { name, paper, category, code, diff ->
+            viewModel.addSubject(name, paper, category, code, diff)
+            showAddDialog = false
+        },
+        aiSuggestionState = subjectsSugState,
+        onRequestAiSuggestions = {
+            viewModel.requestContextualAiSuggestions(AiSuggestionSurface.SUBJECTS)
+        },
+        onApplyAiSuggestion = { item ->
+            viewModel.applyContextualAiSuggestion(AiSuggestionSurface.SUBJECTS, item)
         },
     )
 
@@ -300,6 +355,10 @@ private fun SubjectCardItem(
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                             )
                         }
+                        SubjectDifficultyBadge(
+                            difficulty = stat.effectiveDifficulty,
+                            autoAdjusted = stat.isDifficultyAutoAdjusted,
+                        )
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(

@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import android.os.Build
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateOffsetAsState
@@ -24,13 +23,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
-import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -47,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import com.example.domain.UiEffectSettings
 import com.example.domain.UiLightingPalette
 import com.example.ui.theme.LocalStudyUiEffects
+import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -58,66 +56,66 @@ data class ResolvedLightingColors(
     val tertiary: Color,
 )
 
-private val DefaultPhaseState = mutableFloatStateOf(0f)
+private val DefaultPhaseState = mutableFloatStateOf(0.18f)
 val LocalUiAnimationPhaseState = staticCompositionLocalOf<State<Float>> { DefaultPhaseState }
 
 @Composable
 fun resolveLightingColors(palette: UiLightingPalette): ResolvedLightingColors {
     val scheme = MaterialTheme.colorScheme
-    return when (palette) {
-        UiLightingPalette.AUTO_THEME -> ResolvedLightingColors(
-            primary = scheme.primary,
-            secondary = scheme.tertiary,
-            tertiary = scheme.secondary,
-        )
-        UiLightingPalette.AURORA -> ResolvedLightingColors(
-            primary = Color(0xFF00D2FF),
-            secondary = Color(0xFF2CEAA3),
-            tertiary = Color(0xFF6366F1),
-        )
-        UiLightingPalette.CYBER_NEON -> ResolvedLightingColors(
-            primary = Color(0xFFFF2E93),
-            secondary = Color(0xFF00F0FF),
-            tertiary = Color(0xFFA855F7),
-        )
-        UiLightingPalette.SUNSET_GOLD -> ResolvedLightingColors(
-            primary = Color(0xFFFF7A18),
-            secondary = Color(0xFFFBBF24),
-            tertiary = Color(0xFFEC4899),
-        )
-        UiLightingPalette.COSMIC_VIOLET -> ResolvedLightingColors(
-            primary = Color(0xFF8B5CF6),
-            secondary = Color(0xFF38BDF8),
-            tertiary = Color(0xFFF472B6),
-        )
+    return remember(palette, scheme.primary, scheme.secondary, scheme.tertiary) {
+        when (palette) {
+            UiLightingPalette.AUTO_THEME -> ResolvedLightingColors(
+                primary = scheme.primary,
+                secondary = scheme.tertiary,
+                tertiary = scheme.secondary,
+            )
+            UiLightingPalette.AURORA -> ResolvedLightingColors(
+                primary = Color(0xFF00D2FF),
+                secondary = Color(0xFF2CEAA3),
+                tertiary = Color(0xFF6366F1),
+            )
+            UiLightingPalette.CYBER_NEON -> ResolvedLightingColors(
+                primary = Color(0xFFFF2E93),
+                secondary = Color(0xFF00F0FF),
+                tertiary = Color(0xFFA855F7),
+            )
+            UiLightingPalette.SUNSET_GOLD -> ResolvedLightingColors(
+                primary = Color(0xFFFF7A18),
+                secondary = Color(0xFFFBBF24),
+                tertiary = Color(0xFFEC4899),
+            )
+            UiLightingPalette.COSMIC_VIOLET -> ResolvedLightingColors(
+                primary = Color(0xFF8B5CF6),
+                secondary = Color(0xFF38BDF8),
+                tertiary = Color(0xFFF472B6),
+            )
+        }
     }
 }
 
-fun lightingPaletteSwatches(palette: UiLightingPalette, fallbackPrimary: Color, fallbackSecondary: Color): List<Color> =
-    when (palette) {
-        UiLightingPalette.AUTO_THEME -> listOf(fallbackPrimary, fallbackSecondary)
-        UiLightingPalette.AURORA -> listOf(Color(0xFF00D2FF), Color(0xFF2CEAA3), Color(0xFF6366F1))
-        UiLightingPalette.CYBER_NEON -> listOf(Color(0xFFFF2E93), Color(0xFF00F0FF), Color(0xFFA855F7))
-        UiLightingPalette.SUNSET_GOLD -> listOf(Color(0xFFFF7A18), Color(0xFFFBBF24), Color(0xFFEC4899))
-        UiLightingPalette.COSMIC_VIOLET -> listOf(Color(0xFF8B5CF6), Color(0xFF38BDF8), Color(0xFFF472B6))
-    }
+fun lightingPaletteSwatches(
+    palette: UiLightingPalette,
+    fallbackPrimary: Color,
+    fallbackSecondary: Color,
+): List<Color> = when (palette) {
+    UiLightingPalette.AUTO_THEME -> listOf(fallbackPrimary, fallbackSecondary)
+    UiLightingPalette.AURORA -> listOf(Color(0xFF00D2FF), Color(0xFF2CEAA3), Color(0xFF6366F1))
+    UiLightingPalette.CYBER_NEON -> listOf(Color(0xFFFF2E93), Color(0xFF00F0FF), Color(0xFFA855F7))
+    UiLightingPalette.SUNSET_GOLD -> listOf(Color(0xFFFF7A18), Color(0xFFFBBF24), Color(0xFFEC4899))
+    UiLightingPalette.COSMIC_VIOLET -> listOf(Color(0xFF8B5CF6), Color(0xFF38BDF8), Color(0xFFF472B6))
+}
 
 @Composable
 fun rememberContinuousPhase(enabled: Boolean, speedMultiplier: Float): State<Float> {
-    val phaseState = remember { mutableFloatStateOf(0f) }
-    val currentSpeed by androidx.compose.runtime.rememberUpdatedState(speedMultiplier.coerceIn(0.25f, 2.5f))
+    val phaseState = remember { mutableFloatStateOf(0.18f) }
+    val currentSpeed by rememberUpdatedState(speedMultiplier.coerceIn(0.25f, 2.5f))
 
     LaunchedEffect(enabled) {
         if (!enabled) return@LaunchedEffect
-        var lastNanos = 0L
+        val stepSeconds = 0.048f // ~20fps lightweight ambient update so UI scrolling stays 60-120fps
         while (true) {
-            withFrameNanos { frameNanos ->
-                if (lastNanos != 0L) {
-                    val dtSeconds = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.1f)
-                    phaseState.floatValue = (phaseState.floatValue + dtSeconds * currentSpeed * 0.16f) % 1f
-                }
-                lastNanos = frameNanos
-            }
+            delay(48L)
+            phaseState.floatValue = (phaseState.floatValue + stepSeconds * currentSpeed * 0.14f) % 1f
         }
     }
     return phaseState
@@ -131,7 +129,7 @@ fun StudyAmbientEffectShell(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val animateLoop = effects.edgeGlowEnabled || effects.gradientLightingEnabled
+    val animateLoop = effects.shouldAnimateAmbient
     val phaseState = rememberContinuousPhase(enabled = animateLoop, speedMultiplier = effects.animationSpeed)
     val paletteColors = resolveLightingColors(effects.palette)
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -139,214 +137,254 @@ fun StudyAmbientEffectShell(
     var rawPointerOffset by remember { mutableStateOf<Offset?>(null) }
     var isPointerEngaged by remember { mutableStateOf(false) }
 
+    val shellModifier = if (effects.touchSpotlightEnabled) {
+        modifier
+            .background(MaterialTheme.colorScheme.background)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val activeChange = event.changes.firstOrNull()
+                        if (activeChange != null) {
+                            when (event.type) {
+                                PointerEventType.Press,
+                                PointerEventType.Move,
+                                PointerEventType.Enter,
+                                -> {
+                                    rawPointerOffset = activeChange.position
+                                    isPointerEngaged = true
+                                }
+                                PointerEventType.Release,
+                                PointerEventType.Exit,
+                                -> {
+                                    rawPointerOffset = activeChange.position
+                                    isPointerEngaged = false
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+    } else {
+        modifier.background(MaterialTheme.colorScheme.background)
+    }
+
+    CompositionLocalProvider(
+        LocalStudyUiEffects provides effects,
+        LocalUiAnimationPhaseState provides phaseState,
+    ) {
+        Box(modifier = shellModifier) {
+            if (effects.gradientLightingEnabled) {
+                AmbientGradientOrbsCanvas(
+                    paletteColors = paletteColors,
+                    glowIntensity = effects.glowIntensity,
+                    glassBlurLevel = effects.glassBlurLevel,
+                    isDark = isDark,
+                    phaseState = if (animateLoop) phaseState else DefaultPhaseState,
+                )
+            }
+
+            if (effects.touchSpotlightEnabled) {
+                TouchSpotlightOverlay(
+                    rawPointerOffset = rawPointerOffset,
+                    isPointerEngaged = isPointerEngaged,
+                    paletteColors = paletteColors,
+                    glowIntensity = effects.glowIntensity,
+                    isDark = isDark,
+                )
+            }
+
+            content()
+
+            if (effects.edgeGlowEnabled && showScreenEdgeGlow) {
+                ScreenEdgeGlowOverlay(
+                    paletteColors = paletteColors,
+                    glowIntensity = effects.glowIntensity,
+                    edgeCornerRadius = edgeCornerRadius,
+                    phaseState = if (animateLoop) phaseState else DefaultPhaseState,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AmbientGradientOrbsCanvas(
+    paletteColors: ResolvedLightingColors,
+    glowIntensity: Float,
+    glassBlurLevel: Float,
+    isDark: Boolean,
+    phaseState: State<Float>,
+) {
+    // Soft multi-stop radial falloff simulates atmospheric blur without GPU RenderEffect offscreen pass
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val phase = phaseState.value
+        val angle = phase * 2f * PI.toFloat()
+        val intensity = glowIntensity.coerceIn(0.15f, 1f)
+        val softness = (0.75f + 0.25f * glassBlurLevel.coerceIn(0f, 1f))
+        val baseAlpha = (if (isDark) (0.14f + 0.20f * intensity) else (0.10f + 0.16f * intensity)) * softness
+
+        val orb1Center = Offset(
+            x = size.width * (0.20f + 0.14f * cos(angle)),
+            y = size.height * (0.15f + 0.10f * sin(angle)),
+        )
+        val orb2Center = Offset(
+            x = size.width * (0.80f + 0.12f * sin(angle * 0.9f)),
+            y = size.height * (0.50f + 0.14f * cos(angle * 1.1f)),
+        )
+        val orb3Center = Offset(
+            x = size.width * (0.45f + 0.16f * cos(angle + 2.1f)),
+            y = size.height * (0.86f + 0.08f * sin(angle * 1.2f)),
+        )
+
+        val maxDim = maxOf(size.width, size.height).coerceAtLeast(1f)
+        val r1 = maxDim * 0.62f
+        val r2 = maxDim * 0.56f
+        val r3 = maxDim * 0.54f
+
+        drawCircle(
+            brush = Brush.radialGradient(
+                0f to paletteColors.primary.copy(alpha = baseAlpha),
+                0.42f to paletteColors.primary.copy(alpha = baseAlpha * 0.45f),
+                0.78f to paletteColors.primary.copy(alpha = baseAlpha * 0.10f),
+                1f to Color.Transparent,
+                center = orb1Center,
+                radius = r1,
+            ),
+            radius = r1,
+            center = orb1Center,
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                0f to paletteColors.secondary.copy(alpha = baseAlpha * 0.90f),
+                0.42f to paletteColors.secondary.copy(alpha = baseAlpha * 0.40f),
+                0.78f to paletteColors.secondary.copy(alpha = baseAlpha * 0.08f),
+                1f to Color.Transparent,
+                center = orb2Center,
+                radius = r2,
+            ),
+            radius = r2,
+            center = orb2Center,
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                0f to paletteColors.tertiary.copy(alpha = baseAlpha * 0.80f),
+                0.42f to paletteColors.tertiary.copy(alpha = baseAlpha * 0.34f),
+                0.78f to paletteColors.tertiary.copy(alpha = baseAlpha * 0.07f),
+                1f to Color.Transparent,
+                center = orb3Center,
+                radius = r3,
+            ),
+            radius = r3,
+            center = orb3Center,
+        )
+    }
+}
+
+@Composable
+private fun TouchSpotlightOverlay(
+    rawPointerOffset: Offset?,
+    isPointerEngaged: Boolean,
+    paletteColors: ResolvedLightingColors,
+    glowIntensity: Float,
+    isDark: Boolean,
+) {
     val smoothPointerOffset by animateOffsetAsState(
         targetValue = rawPointerOffset ?: Offset.Zero,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioNoBouncy),
         label = "spotlight_offset",
     )
     val spotlightAlpha by animateFloatAsState(
-        targetValue = if (effects.touchSpotlightEnabled && isPointerEngaged && rawPointerOffset != null) 1f else 0f,
-        animationSpec = tween(durationMillis = if (isPointerEngaged) 140 else 520),
+        targetValue = if (isPointerEngaged && rawPointerOffset != null) 1f else 0f,
+        animationSpec = tween(durationMillis = if (isPointerEngaged) 120 else 360),
         label = "spotlight_alpha",
     )
 
-    CompositionLocalProvider(
-        LocalStudyUiEffects provides effects,
-        LocalUiAnimationPhaseState provides phaseState,
-    ) {
-        Box(
-            modifier = modifier
-                .background(MaterialTheme.colorScheme.background)
-                .then(
-                    if (effects.touchSpotlightEnabled) {
-                        Modifier.pointerInput(Unit) {
-                            awaitPointerEventScope {
-                                while (true) {
-                                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                                    val activeChange = event.changes.firstOrNull()
-                                    if (activeChange != null) {
-                                        when (event.type) {
-                                            PointerEventType.Press,
-                                            PointerEventType.Move,
-                                            PointerEventType.Enter,
-                                            -> {
-                                                rawPointerOffset = activeChange.position
-                                                isPointerEngaged = true
-                                            }
-                                            PointerEventType.Release,
-                                            PointerEventType.Exit,
-                                            -> {
-                                                rawPointerOffset = activeChange.position
-                                                isPointerEngaged = false
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        Modifier
-                    }
+    if (spotlightAlpha > 0.01f) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val center = smoothPointerOffset
+            val intensity = glowIntensity.coerceIn(0.15f, 1f)
+            val outerAlpha = (if (isDark) 0.30f else 0.22f) * intensity * spotlightAlpha
+            val coreAlpha = (if (isDark) 0.44f else 0.32f) * intensity * spotlightAlpha
+            val radius = minOf(size.width, size.height).coerceAtLeast(240f) * 0.44f
+
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        paletteColors.primary.copy(alpha = coreAlpha),
+                        paletteColors.secondary.copy(alpha = outerAlpha),
+                        paletteColors.tertiary.copy(alpha = outerAlpha * 0.30f),
+                        Color.Transparent,
+                    ),
+                    center = center,
+                    radius = radius,
                 ),
-        ) {
-            if (effects.gradientLightingEnabled) {
-                val blurDp = (6.dp + 38.dp * effects.glassBlurLevel)
-                val blurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    Modifier.blur(blurDp)
-                } else {
-                    Modifier
-                }
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .then(blurMod),
-                ) {
-                    val phase = phaseState.value
-                    val angle = phase * 2f * PI.toFloat()
-                    val intensity = effects.glowIntensity.coerceIn(0.15f, 1f)
-                    val baseAlpha = if (isDark) (0.18f + 0.26f * intensity) else (0.14f + 0.22f * intensity)
-
-                    val orb1Center = Offset(
-                        x = size.width * (0.22f + 0.18f * cos(angle)),
-                        y = size.height * (0.16f + 0.12f * sin(angle)),
-                    )
-                    val orb2Center = Offset(
-                        x = size.width * (0.78f + 0.16f * sin(angle * 0.9f)),
-                        y = size.height * (0.48f + 0.18f * cos(angle * 1.1f)),
-                    )
-                    val orb3Center = Offset(
-                        x = size.width * (0.45f + 0.22f * cos(angle + 2.1f)),
-                        y = size.height * (0.85f + 0.10f * sin(angle * 1.2f)),
-                    )
-
-                    val maxDim = maxOf(size.width, size.height).coerceAtLeast(1f)
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                paletteColors.primary.copy(alpha = baseAlpha),
-                                paletteColors.primary.copy(alpha = baseAlpha * 0.45f),
-                                Color.Transparent,
-                            ),
-                            center = orb1Center,
-                            radius = maxDim * 0.52f,
-                        ),
-                        radius = maxDim * 0.52f,
-                        center = orb1Center,
-                    )
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                paletteColors.secondary.copy(alpha = baseAlpha * 0.92f),
-                                paletteColors.secondary.copy(alpha = baseAlpha * 0.40f),
-                                Color.Transparent,
-                            ),
-                            center = orb2Center,
-                            radius = maxDim * 0.48f,
-                        ),
-                        radius = maxDim * 0.48f,
-                        center = orb2Center,
-                    )
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                paletteColors.tertiary.copy(alpha = baseAlpha * 0.85f),
-                                paletteColors.tertiary.copy(alpha = baseAlpha * 0.35f),
-                                Color.Transparent,
-                            ),
-                            center = orb3Center,
-                            radius = maxDim * 0.46f,
-                        ),
-                        radius = maxDim * 0.46f,
-                        center = orb3Center,
-                    )
-                }
-            }
-
-            if (effects.touchSpotlightEnabled && spotlightAlpha > 0.01f) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val center = smoothPointerOffset
-                    val intensity = effects.glowIntensity.coerceIn(0.15f, 1f)
-                    val outerAlpha = (if (isDark) 0.36f else 0.28f) * intensity * spotlightAlpha
-                    val coreAlpha = (if (isDark) 0.52f else 0.38f) * intensity * spotlightAlpha
-                    val radius = minOf(size.width, size.height).coerceAtLeast(240f) * 0.46f
-
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                paletteColors.primary.copy(alpha = coreAlpha),
-                                paletteColors.secondary.copy(alpha = outerAlpha),
-                                paletteColors.tertiary.copy(alpha = outerAlpha * 0.35f),
-                                Color.Transparent,
-                            ),
-                            center = center,
-                            radius = radius,
-                        ),
-                        radius = radius,
-                        center = center,
-                    )
-                }
-            }
-
-            content()
-
-            if (effects.edgeGlowEnabled && showScreenEdgeGlow) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val phase = phaseState.value
-                    val angle = phase * 2f * PI.toFloat()
-                    val intensity = effects.glowIntensity.coerceIn(0.15f, 1f)
-                    val c1 = paletteColors.primary
-                    val c2 = paletteColors.secondary
-                    val c3 = paletteColors.tertiary
-
-                    val sweepStart = Offset(
-                        x = size.width * (0.5f + 0.5f * cos(angle)),
-                        y = size.height * (0.5f + 0.5f * sin(angle)),
-                    )
-                    val sweepEnd = Offset(
-                        x = size.width - sweepStart.x,
-                        y = size.height - sweepStart.y,
-                    )
-
-                    val cornerPx = edgeCornerRadius.toPx()
-                    val haloStrokePx = (14.dp + 12.dp * intensity).toPx()
-                    val crispStrokePx = (2.dp + 1.8.dp * intensity).toPx()
-
-                    drawRoundRect(
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                c1.copy(alpha = 0.26f * intensity),
-                                c2.copy(alpha = 0.22f * intensity),
-                                c3.copy(alpha = 0.26f * intensity),
-                                c1.copy(alpha = 0.22f * intensity),
-                            ),
-                            start = sweepStart,
-                            end = sweepEnd,
-                        ),
-                        cornerRadius = CornerRadius(cornerPx, cornerPx),
-                        style = Stroke(width = haloStrokePx, cap = StrokeCap.Round),
-                    )
-                    drawRoundRect(
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                c1.copy(alpha = 0.78f * intensity),
-                                c2.copy(alpha = 0.72f * intensity),
-                                c3.copy(alpha = 0.78f * intensity),
-                                c1.copy(alpha = 0.72f * intensity),
-                            ),
-                            start = sweepStart,
-                            end = sweepEnd,
-                        ),
-                        topLeft = Offset(crispStrokePx / 2f, crispStrokePx / 2f),
-                        size = Size(
-                            (size.width - crispStrokePx).coerceAtLeast(1f),
-                            (size.height - crispStrokePx).coerceAtLeast(1f),
-                        ),
-                        cornerRadius = CornerRadius(cornerPx, cornerPx),
-                        style = Stroke(width = crispStrokePx, cap = StrokeCap.Round),
-                    )
-                }
-            }
+                radius = radius,
+                center = center,
+            )
         }
+    }
+}
+
+@Composable
+private fun ScreenEdgeGlowOverlay(
+    paletteColors: ResolvedLightingColors,
+    glowIntensity: Float,
+    edgeCornerRadius: Dp,
+    phaseState: State<Float>,
+) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val phase = phaseState.value
+        val angle = phase * 2f * PI.toFloat()
+        val intensity = glowIntensity.coerceIn(0.15f, 1f)
+        val c1 = paletteColors.primary
+        val c2 = paletteColors.secondary
+        val c3 = paletteColors.tertiary
+
+        val sweepStart = Offset(
+            x = size.width * (0.5f + 0.5f * cos(angle)),
+            y = size.height * (0.5f + 0.5f * sin(angle)),
+        )
+        val sweepEnd = Offset(
+            x = size.width - sweepStart.x,
+            y = size.height - sweepStart.y,
+        )
+
+        val cornerPx = edgeCornerRadius.toPx()
+        val haloStrokePx = (8.dp + 8.dp * intensity).toPx()
+        val crispStrokePx = (1.6.dp + 1.2.dp * intensity).toPx()
+
+        drawRoundRect(
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    c1.copy(alpha = 0.16f * intensity),
+                    c2.copy(alpha = 0.13f * intensity),
+                    c3.copy(alpha = 0.16f * intensity),
+                ),
+                start = sweepStart,
+                end = sweepEnd,
+            ),
+            cornerRadius = CornerRadius(cornerPx, cornerPx),
+            style = Stroke(width = haloStrokePx, cap = StrokeCap.Round),
+        )
+        drawRoundRect(
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    c1.copy(alpha = 0.58f * intensity),
+                    c2.copy(alpha = 0.52f * intensity),
+                    c3.copy(alpha = 0.58f * intensity),
+                ),
+                start = sweepStart,
+                end = sweepEnd,
+            ),
+            topLeft = Offset(crispStrokePx / 2f, crispStrokePx / 2f),
+            size = Size(
+                (size.width - crispStrokePx).coerceAtLeast(1f),
+                (size.height - crispStrokePx).coerceAtLeast(1f),
+            ),
+            cornerRadius = CornerRadius(cornerPx, cornerPx),
+            style = Stroke(width = crispStrokePx, cap = StrokeCap.Round),
+        )
     }
 }
 
@@ -378,81 +416,70 @@ fun studyCardBorder(
 ): BorderStroke {
     val paletteColors = resolveLightingColors(effects.palette)
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    return when {
-        effects.edgeGlowEnabled -> BorderStroke(
-            width = (1.dp + 0.75.dp * effects.glowIntensity),
-            brush = Brush.linearGradient(
-                colors = listOf(
-                    paletteColors.primary.copy(alpha = 0.65f * effects.glowIntensity + 0.15f),
-                    paletteColors.secondary.copy(alpha = 0.45f * effects.glowIntensity + 0.10f),
-                    paletteColors.tertiary.copy(alpha = 0.60f * effects.glowIntensity + 0.15f),
-                ),
-            ),
-        )
-        effects.glassmorphismEnabled || effects.cardTransparency > 0.02f -> {
-            BorderStroke(
-                width = 1.dp,
+    return remember(effects.edgeGlowEnabled, effects.glassmorphismEnabled, effects.cardTransparency, effects.glowIntensity, paletteColors, fallbackColor, isDark) {
+        when {
+            effects.edgeGlowEnabled -> BorderStroke(
+                width = (1.dp + 0.5.dp * effects.glowIntensity),
                 brush = Brush.linearGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = if (isDark) 0.28f else 0.78f),
-                        fallbackColor.copy(alpha = 0.55f),
+                        paletteColors.primary.copy(alpha = 0.52f * effects.glowIntensity + 0.14f),
+                        paletteColors.secondary.copy(alpha = 0.36f * effects.glowIntensity + 0.10f),
+                        paletteColors.tertiary.copy(alpha = 0.48f * effects.glowIntensity + 0.14f),
                     ),
                 ),
             )
+            effects.glassmorphismEnabled || effects.cardTransparency > 0.02f -> {
+                BorderStroke(
+                    width = 1.dp,
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = if (isDark) 0.24f else 0.72f),
+                            fallbackColor.copy(alpha = 0.50f),
+                        ),
+                    ),
+                )
+            }
+            else -> BorderStroke(1.dp, fallbackColor)
         }
-        else -> BorderStroke(1.dp, fallbackColor)
     }
 }
 
+/**
+ * Lightweight cached edge halo for cards.
+ * Uses drawWithCache without `composed {}` or per-frame phase invalidation so scrolling
+ * LazyColumns remain super smooth across all devices.
+ */
+@Composable
 fun Modifier.studyCardGlow(
     cornerRadius: Dp = 18.dp,
     enabled: Boolean = true,
-): Modifier = composed {
+): Modifier {
     val effects = LocalStudyUiEffects.current
-    if (!enabled || !effects.edgeGlowEnabled) {
-        return@composed this
+    if (!enabled || !effects.edgeGlowEnabled || effects.glowIntensity < 0.55f) {
+        return this
     }
-    val phaseState = LocalUiAnimationPhaseState.current
     val paletteColors = resolveLightingColors(effects.palette)
+    val intensity = effects.glowIntensity.coerceIn(0.15f, 1f)
 
-    this.drawWithContent {
-        drawContent()
-        val phase = phaseState.value
-        val angle = phase * 2f * PI.toFloat()
-        val intensity = effects.glowIntensity.coerceIn(0.15f, 1f)
+    return this.drawWithCache {
         val radiusPx = cornerRadius.toPx()
-
-        val start = Offset(
-            x = size.width * (0.5f + 0.5f * cos(angle)),
-            y = size.height * (0.5f + 0.5f * sin(angle)),
-        )
-        val end = Offset(size.width - start.x, size.height - start.y)
-
-        drawRoundRect(
-            brush = Brush.linearGradient(
-                colors = listOf(
-                    paletteColors.primary.copy(alpha = 0.20f * intensity),
-                    paletteColors.secondary.copy(alpha = 0.14f * intensity),
-                    paletteColors.tertiary.copy(alpha = 0.20f * intensity),
-                ),
-                start = start,
-                end = end,
+        val haloBrush = Brush.linearGradient(
+            colors = listOf(
+                paletteColors.primary.copy(alpha = 0.14f * intensity),
+                paletteColors.secondary.copy(alpha = 0.10f * intensity),
+                paletteColors.tertiary.copy(alpha = 0.14f * intensity),
             ),
-            cornerRadius = CornerRadius(radiusPx, radiusPx),
-            style = Stroke(width = (5.dp * intensity).toPx()),
+            start = Offset.Zero,
+            end = Offset(size.width, size.height),
         )
-        drawRoundRect(
-            brush = Brush.linearGradient(
-                colors = listOf(
-                    paletteColors.primary.copy(alpha = 0.75f * intensity),
-                    paletteColors.secondary.copy(alpha = 0.52f * intensity),
-                    paletteColors.tertiary.copy(alpha = 0.72f * intensity),
-                ),
-                start = start,
-                end = end,
-            ),
-            cornerRadius = CornerRadius(radiusPx, radiusPx),
-            style = Stroke(width = (1.2.dp + 0.8.dp * intensity).toPx()),
-        )
+        val strokeStyle = Stroke(width = (3.5.dp * intensity).toPx())
+        onDrawWithContent {
+            drawContent()
+            drawRoundRect(
+                brush = haloBrush,
+                cornerRadius = CornerRadius(radiusPx, radiusPx),
+                style = strokeStyle,
+            )
+        }
     }
 }

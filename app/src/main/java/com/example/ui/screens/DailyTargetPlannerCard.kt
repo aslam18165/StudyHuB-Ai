@@ -1,10 +1,9 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -70,6 +69,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -221,6 +221,14 @@ fun DailyTargetPlannerCard(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             )
                         }
+                        val plannerChevronRotation by animateFloatAsState(
+                            targetValue = if (cardExpanded) 180f else 0f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMediumLow,
+                            ),
+                            label = "planner_chevron",
+                        )
                         IconButton(
                             onClick = { cardExpanded = !cardExpanded },
                             modifier = Modifier
@@ -228,9 +236,10 @@ fun DailyTargetPlannerCard(
                                 .testTag("toggle_daily_target_expand_button"),
                         ) {
                             Icon(
-                                imageVector = if (cardExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                imageVector = Icons.Filled.ExpandMore,
                                 contentDescription = if (cardExpanded) "সংক্ষিপ্ত করুন" else "বিস্তারিত দেখুন",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.graphicsLayer { rotationZ = plannerChevronRotation },
                             )
                         }
                     }
@@ -238,8 +247,10 @@ fun DailyTargetPlannerCard(
 
                 AnimatedVisibility(
                     visible = cardExpanded,
-                    enter = fadeIn(tween(200)) + expandVertically(tween(220)),
-                    exit = fadeOut(tween(150)) + shrinkVertically(tween(200)),
+                    enter = fadeIn(tween(180)) + expandVertically(
+                        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                    ),
+                    exit = fadeOut(tween(140)) + shrinkVertically(tween(180)),
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(textMerge.sectionSpacing)) {
                         Row(
@@ -595,29 +606,11 @@ fun DailyTargetPlannerCard(
 
 @Composable
 private fun DailyTargetCardLoadingScreen(statusText: String) {
-    val transition = rememberInfiniteTransition(label = "daily_card_loading")
-    val pulse by transition.animateFloat(
-        initialValue = 0.92f,
-        targetValue = 1.08f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 750),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "pulse_scale",
-    )
-
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.90f),
-                    ),
-                )
-            )
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f))
             .clickable(enabled = false) {}
             .padding(24.dp),
     ) {
@@ -638,9 +631,7 @@ private fun DailyTargetCardLoadingScreen(statusText: String) {
                     imageVector = Icons.Filled.AutoAwesome,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .size(26.dp)
-                        .scale(pulse),
+                    modifier = Modifier.size(26.dp),
                 )
             }
             Text(

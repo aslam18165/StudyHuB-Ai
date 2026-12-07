@@ -1,5 +1,6 @@
 package com.example.domain
 
+import androidx.compose.runtime.Immutable
 import com.example.data.local.ChapterEntity
 import com.example.data.local.SubjectEntity
 import com.example.data.local.SyllabusTopicEntity
@@ -84,18 +85,29 @@ enum class UiLightingPalette(val labelBn: String) {
     COSMIC_VIOLET("কসমিক ভায়োলেট"),
 }
 
+@Immutable
 data class UiEffectSettings(
     val preset: UiLightingPreset = UiLightingPreset.FROST_STUDIO,
     val palette: UiLightingPalette = UiLightingPalette.AUTO_THEME,
     val edgeGlowEnabled: Boolean = true,
     val gradientLightingEnabled: Boolean = true,
     val glassmorphismEnabled: Boolean = true,
-    val cardTransparency: Float = 0.18f,
-    val glassBlurLevel: Float = 0.55f,
-    val glowIntensity: Float = 0.60f,
+    val cardTransparency: Float = 0.14f,
+    val glassBlurLevel: Float = 0.35f,
+    val glowIntensity: Float = 0.48f,
     val animationSpeed: Float = 1.0f,
-    val touchSpotlightEnabled: Boolean = true,
+    val touchSpotlightEnabled: Boolean = false,
 ) {
+    /**
+     * Smooth Light Mode: continuous background phase loop runs only when user chooses
+     * explicitly animated glow presets (Aurora Glow, Neon Cyber, or Custom high-intensity/speed).
+     */
+    val shouldAnimateAmbient: Boolean
+        get() = (edgeGlowEnabled || gradientLightingEnabled) &&
+            (preset == UiLightingPreset.AURORA_GLOW ||
+                preset == UiLightingPreset.NEON_CYBER ||
+                preset == UiLightingPreset.CUSTOM)
+
     companion object {
         fun forPreset(preset: UiLightingPreset): UiEffectSettings = when (preset) {
             UiLightingPreset.CLASSIC -> UiEffectSettings(
@@ -106,7 +118,7 @@ data class UiEffectSettings(
                 glassmorphismEnabled = false,
                 cardTransparency = 0.0f,
                 glassBlurLevel = 0.0f,
-                glowIntensity = 0.35f,
+                glowIntensity = 0.30f,
                 animationSpeed = 1.0f,
                 touchSpotlightEnabled = false,
             )
@@ -116,11 +128,11 @@ data class UiEffectSettings(
                 edgeGlowEnabled = true,
                 gradientLightingEnabled = true,
                 glassmorphismEnabled = true,
-                cardTransparency = 0.18f,
-                glassBlurLevel = 0.55f,
-                glowIntensity = 0.60f,
+                cardTransparency = 0.14f,
+                glassBlurLevel = 0.35f,
+                glowIntensity = 0.48f,
                 animationSpeed = 1.0f,
-                touchSpotlightEnabled = true,
+                touchSpotlightEnabled = false,
             )
             UiLightingPreset.AURORA_GLOW -> UiEffectSettings(
                 preset = UiLightingPreset.AURORA_GLOW,
@@ -128,10 +140,10 @@ data class UiEffectSettings(
                 edgeGlowEnabled = true,
                 gradientLightingEnabled = true,
                 glassmorphismEnabled = true,
-                cardTransparency = 0.24f,
-                glassBlurLevel = 0.72f,
-                glowIntensity = 0.78f,
-                animationSpeed = 1.25f,
+                cardTransparency = 0.18f,
+                glassBlurLevel = 0.45f,
+                glowIntensity = 0.68f,
+                animationSpeed = 1.10f,
                 touchSpotlightEnabled = true,
             )
             UiLightingPreset.NEON_CYBER -> UiEffectSettings(
@@ -140,10 +152,10 @@ data class UiEffectSettings(
                 edgeGlowEnabled = true,
                 gradientLightingEnabled = true,
                 glassmorphismEnabled = true,
-                cardTransparency = 0.28f,
-                glassBlurLevel = 0.80f,
-                glowIntensity = 0.92f,
-                animationSpeed = 1.65f,
+                cardTransparency = 0.22f,
+                glassBlurLevel = 0.50f,
+                glowIntensity = 0.85f,
+                animationSpeed = 1.40f,
                 touchSpotlightEnabled = true,
             )
             UiLightingPreset.SUNSET_AMBER -> UiEffectSettings(
@@ -152,11 +164,11 @@ data class UiEffectSettings(
                 edgeGlowEnabled = true,
                 gradientLightingEnabled = true,
                 glassmorphismEnabled = true,
-                cardTransparency = 0.20f,
-                glassBlurLevel = 0.62f,
-                glowIntensity = 0.70f,
+                cardTransparency = 0.16f,
+                glassBlurLevel = 0.40f,
+                glowIntensity = 0.58f,
                 animationSpeed = 0.85f,
-                touchSpotlightEnabled = true,
+                touchSpotlightEnabled = false,
             )
             UiLightingPreset.CUSTOM -> UiEffectSettings(preset = UiLightingPreset.CUSTOM)
         }
@@ -198,6 +210,40 @@ enum class FocusProblemType(val labelBn: String) {
     UNVERIFIED_SYLLABUS("সিলেবাস যাচাই বাকি"),
 }
 
+enum class SubjectDifficulty(
+    val labelBn: String,
+    val baseWeight: Float,
+    val descriptionBn: String,
+) {
+    EASY("সহজ", 0.75f, "কম সময়ে আয়ত্তযোগ্য বই"),
+    MEDIUM("মাঝারি", 1.0f, "স্বাভাবিক গুরুত্ব ও মাঝারি সময়"),
+    HARD("কঠিন", 1.35f, "জটিল বা বেশি চর্চার বই — তুলনামূলক বেশি সময়"),
+}
+
+@Immutable
+data class SubjectDifficultyProfile(
+    val subjectId: Long,
+    val manualDifficulty: SubjectDifficulty,
+    val effectiveDifficulty: SubjectDifficulty,
+    val effectiveWeight: Float,
+    val autoAdjusted: Boolean = false,
+    val autoReasonBn: String = "",
+)
+
+@Immutable
+data class BookStudyAllocation(
+    val subjectId: Long,
+    val subjectNameBn: String,
+    val paperLabel: String,
+    val allocatedMinutes: Int,
+    val manualDifficulty: SubjectDifficulty,
+    val effectiveDifficulty: SubjectDifficulty,
+    val autoAdjusted: Boolean = false,
+    val autoNoteBn: String = "",
+    val chapterCount: Int = 1,
+)
+
+@Immutable
 data class SubjectWithStats(
     val subject: SubjectEntity,
     val totalChapters: Int,
@@ -209,8 +255,13 @@ data class SubjectWithStats(
     val verifiedChapters: Int,
     val progressFraction: Float,
     val progressPercent: Int,
+    val manualDifficulty: SubjectDifficulty = SubjectDifficulty.MEDIUM,
+    val effectiveDifficulty: SubjectDifficulty = SubjectDifficulty.MEDIUM,
+    val isDifficultyAutoAdjusted: Boolean = false,
+    val difficultyAutoNoteBn: String = "",
 )
 
+@Immutable
 data class ChapterWithDetails(
     val chapter: ChapterEntity,
     val subject: SubjectEntity,
@@ -219,6 +270,7 @@ data class ChapterWithDetails(
     val totalTopicCount: Int,
 )
 
+@Immutable
 data class FocusProblemItem(
     val id: String,
     val type: FocusProblemType,
@@ -231,12 +283,14 @@ data class FocusProblemItem(
     val detailBn: String,
 )
 
+@Immutable
 data class DailyTargetTopicItem(
     val topicId: Long?,
     val titleBn: String,
     val isCompleted: Boolean,
 )
 
+@Immutable
 data class DailyRecommendationItem(
     val subjectId: Long,
     val subjectNameBn: String,
@@ -255,8 +309,11 @@ data class DailyRecommendationItem(
     val totalTopicsInChapter: Int = 0,
     val completedTopicsInChapter: Int = 0,
     val isManuallyAdded: Boolean = false,
+    val subjectDifficulty: SubjectDifficulty = SubjectDifficulty.MEDIUM,
+    val isDifficultyAutoAdjusted: Boolean = false,
 )
 
+@Immutable
 data class DailyStudyGuidance(
     val intensity: DailyIntensity,
     val targetDays: Int?,
@@ -271,8 +328,10 @@ data class DailyStudyGuidance(
     val plannedMinutes: Int? = null,
     val isTodayTargetCompleted: Boolean = false,
     val completedTodayCount: Int = 0,
+    val bookTimeAllocations: List<BookStudyAllocation> = emptyList(),
 )
 
+@Immutable
 data class AiPlannedChapterItem(
     val chapterId: Long,
     val allocatedMinutes: Int,
@@ -282,6 +341,7 @@ data class AiPlannedChapterItem(
     val isManuallyAdded: Boolean = false,
 )
 
+@Immutable
 data class AiDailyTargetPlan(
     val dateKey: String,
     val dailyMinutes: Int,
@@ -294,6 +354,7 @@ data class AiDailyTargetPlan(
     val completedFallbackTopicKeys: Set<String> = emptySet(),
 )
 
+@Immutable
 data class DailyPlannerChatMessage(
     val id: String,
     val isUser: Boolean,
@@ -301,6 +362,7 @@ data class DailyPlannerChatMessage(
     val timestampMs: Long = System.currentTimeMillis(),
 )
 
+@Immutable
 data class DailyTargetPlannerUiState(
     val isPlanning: Boolean = false,
     val planningStatusBn: String = "",
@@ -311,6 +373,7 @@ data class DailyTargetPlannerUiState(
     val extraErrorMessage: String? = null,
 )
 
+@Immutable
 data class SyllabusDraftItem(
     val id: String,
     val titleBn: String,
@@ -320,6 +383,7 @@ data class SyllabusDraftItem(
     val rationaleBn: String = "",
 )
 
+@Immutable
 data class TopicRecheckItem(
     val topicId: Long,
     val originalTitleBn: String,
@@ -330,6 +394,7 @@ data class TopicRecheckItem(
     val applyUpdate: Boolean,
 )
 
+@Immutable
 data class ChapterTopicAuditResult(
     val chapterId: Long,
     val overallSummaryBn: String,
@@ -337,6 +402,7 @@ data class ChapterTopicAuditResult(
     val missingTopics: List<SyllabusDraftItem>,
 )
 
+@Immutable
 data class ChapterDraftItem(
     val id: String,
     val chapterNumber: Int,
@@ -345,6 +411,7 @@ data class ChapterDraftItem(
     val isSelected: Boolean = true,
 )
 
+@Immutable
 data class FlashcardDraftItem(
     val id: String,
     val frontText: String,
@@ -352,6 +419,7 @@ data class FlashcardDraftItem(
     val isSelected: Boolean = true,
 )
 
+@Immutable
 data class PracticeQuestionDraftItem(
     val id: String,
     val questionType: QuestionType,
@@ -365,6 +433,7 @@ data class PracticeQuestionDraftItem(
     val isSelected: Boolean = true,
 )
 
+@Immutable
 data class StreakDayUi(
     val dateKey: String,
     val dayShortBn: String,
@@ -373,12 +442,14 @@ data class StreakDayUi(
     val activityCount: Int,
 )
 
+@Immutable
 data class StudyStreakSummary(
     val currentStreakDays: Int,
     val activeThisWeekCount: Int,
     val weekDays: List<StreakDayUi>,
 )
 
+@Immutable
 data class StudySummaryStats(
     val totalSubjects: Int,
     val totalChapters: Int,
@@ -393,6 +464,7 @@ data class StudySummaryStats(
     val overallPercent: Int,
 )
 
+@Immutable
 data class AuthUserSummary(
     val uid: String,
     val displayName: String?,
@@ -452,6 +524,7 @@ enum class AiModelSelection(
     );
 }
 
+@Immutable
 data class AiModeStatus(
     val preferOfflineMode: Boolean,
     val isSignedIn: Boolean,
@@ -462,6 +535,7 @@ data class AiModeStatus(
     val hasCustomApiKey: Boolean = false,
 )
 
+@Immutable
 sealed interface AiTaskState<out T> {
     data object Idle : AiTaskState<Nothing>
     data object Loading : AiTaskState<Nothing>
@@ -469,6 +543,7 @@ sealed interface AiTaskState<out T> {
     data class Error(val message: String) : AiTaskState<Nothing>
 }
 
+@Immutable
 data class ScopedAiState<T>(
     val targetId: Long,
     val state: AiTaskState<T>,
@@ -494,6 +569,7 @@ enum class RevisionConfidence(
     }
 }
 
+@Immutable
 data class ChapterRevisionRecord(
     val chapterId: Long,
     val revisionCount: Int = 0,
@@ -501,11 +577,13 @@ data class ChapterRevisionRecord(
     val confidence: RevisionConfidence = RevisionConfidence.MODERATE,
 )
 
+@Immutable
 data class RevisionRecallItem(
     val questionBn: String,
     val answerBn: String,
 )
 
+@Immutable
 data class RevisionAiGuideResult(
     val scopeMode: RevisionScopeMode,
     val scopeTitleBn: String,
@@ -515,3 +593,60 @@ data class RevisionAiGuideResult(
     val selfCheckPrompts: List<RevisionRecallItem>,
     val examTrapTipBn: String,
 )
+
+enum class AiSuggestionSurface(val labelBn: String) {
+    SUBJECTS("বিষয় বিশ্লেষণ"),
+    CHAPTERS("অধ্যায় বিশ্লেষণ"),
+    TODAY_TARGET("আজকের টার্গেট বিশ্লেষণ"),
+    REVISION("রিভিশন বিশ্লেষণ"),
+    CHAPTER_NOTES("অধ্যায় নোট বিশ্লেষণ"),
+    PRACTICE("অনুশীলন ও ফ্ল্যাশকার্ড বিশ্লেষণ"),
+}
+
+enum class AiSuggestionActionType {
+    ADD_SUBJECT,
+    ADD_CHAPTER,
+    ADD_TO_TODAY_TARGET,
+    START_REVISION_CHAPTER,
+    START_REVISION_QUIZ,
+    APPEND_CHAPTER_NOTE,
+    ADD_FLASHCARD,
+    ADD_PRACTICE_QUESTION,
+}
+
+@Immutable
+data class AiSuggestionItem(
+    val id: String,
+    val titleBn: String,
+    val subtitleBn: String,
+    val badgeBn: String,
+    val reasonBn: String,
+    val actionLabelBn: String,
+    val actionType: AiSuggestionActionType,
+    val subjectName: String = "",
+    val subjectPaper: String = "",
+    val subjectCategory: String = "",
+    val subjectCode: String = "",
+    val suggestedDifficulty: SubjectDifficulty = SubjectDifficulty.MEDIUM,
+    val targetSubjectId: Long? = null,
+    val targetChapterId: Long? = null,
+    val chapterNumber: Int = 1,
+    val extraText: String = "",
+    val optionA: String = "",
+    val optionB: String = "",
+    val optionC: String = "",
+    val optionD: String = "",
+    val correctAnswer: String = "",
+    val questionType: QuestionType = QuestionType.MCQ,
+    val isApplied: Boolean = false,
+)
+
+@Immutable
+data class AiContextSuggestionBundle(
+    val surface: AiSuggestionSurface,
+    val scopeId: Long = -1L,
+    val summaryBn: String,
+    val isFromOnlineAi: Boolean,
+    val items: List<AiSuggestionItem>,
+)
+

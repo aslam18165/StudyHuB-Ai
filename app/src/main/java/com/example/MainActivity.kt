@@ -8,24 +8,55 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -62,11 +93,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Must execute synchronously before any Firebase.ai call or ViewModel access
+        configureAppCheck(this, intent)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             splashScreen.setOnExitAnimationListener { it.remove() }
         }
-        // Must execute synchronously before any Firebase.ai call or ViewModel access
-        configureAppCheck(this, intent)
         enableEdgeToEdge()
 
         setContent {
@@ -100,6 +131,14 @@ private fun StudyHubAppShell(viewModel: StudyHubViewModel) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     var isFloatingMenuOpen by rememberSaveable { mutableStateOf(false) }
+    var showFloatingSplash by rememberSaveable { mutableStateOf(true) }
+
+    LaunchedEffect(Unit) {
+        if (showFloatingSplash) {
+            delay(500L)
+            showFloatingSplash = false
+        }
+    }
 
     BackHandler(enabled = isFloatingMenuOpen) {
         isFloatingMenuOpen = false
@@ -114,21 +153,25 @@ private fun StudyHubAppShell(viewModel: StudyHubViewModel) {
         else -> null
     }
 
-    val navigateTopDestination: (String) -> Unit = { route ->
-        isFloatingMenuOpen = false
-        navController.navigate(route) {
-            popUpTo(StudyRoutes.HOME) { saveState = true }
-            launchSingleTop = true
-            restoreState = true
+    val navigateTopDestination: (String) -> Unit = remember(navController) {
+        { route ->
+            isFloatingMenuOpen = false
+            navController.navigate(route) {
+                popUpTo(StudyRoutes.HOME) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
         }
     }
 
-    val onSelectTab: (TopTabKey) -> Unit = { tab ->
-        when (tab) {
-            TopTabKey.HOME -> navigateTopDestination(StudyRoutes.HOME)
-            TopTabKey.REVISION -> navigateTopDestination(StudyRoutes.REVISION_HUB)
-            TopTabKey.STUDY_MATERIALS -> navigateTopDestination(StudyRoutes.STUDY_MATERIALS)
-            TopTabKey.MORE_MENU -> isFloatingMenuOpen = !isFloatingMenuOpen
+    val onSelectTab: (TopTabKey) -> Unit = remember(navigateTopDestination) {
+        { tab ->
+            when (tab) {
+                TopTabKey.HOME -> navigateTopDestination(StudyRoutes.HOME)
+                TopTabKey.REVISION -> navigateTopDestination(StudyRoutes.REVISION_HUB)
+                TopTabKey.STUDY_MATERIALS -> navigateTopDestination(StudyRoutes.STUDY_MATERIALS)
+                TopTabKey.MORE_MENU -> isFloatingMenuOpen = !isFloatingMenuOpen
+            }
         }
     }
 
@@ -137,15 +180,16 @@ private fun StudyHubAppShell(viewModel: StudyHubViewModel) {
         showScreenEdgeGlow = true,
         modifier = Modifier.fillMaxSize(),
     ) {
-        Scaffold(
-            containerColor = Color.Transparent,
-            contentWindowInsets = WindowInsets(0),
-        ) { innerPadding ->
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-            ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Scaffold(
+                containerColor = Color.Transparent,
+                contentWindowInsets = WindowInsets(0),
+            ) { innerPadding ->
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                ) {
             val isWideScreen = maxWidth >= 600.dp
 
             Row(modifier = Modifier.fillMaxSize()) {
@@ -175,6 +219,18 @@ private fun StudyHubAppShell(viewModel: StudyHubViewModel) {
                         NavHost(
                             navController = navController,
                             startDestination = StudyRoutes.HOME,
+                            enterTransition = {
+                                fadeIn(tween(180)) + slideInHorizontally(tween(200)) { it / 16 }
+                            },
+                            exitTransition = {
+                                fadeOut(tween(130))
+                            },
+                            popEnterTransition = {
+                                fadeIn(tween(180)) + slideInHorizontally(tween(200)) { -it / 16 }
+                            },
+                            popExitTransition = {
+                                fadeOut(tween(130)) + slideOutHorizontally(tween(180)) { it / 14 }
+                            },
                         ) {
                             composable(StudyRoutes.HOME) {
                                 HomeScreen(
@@ -448,7 +504,76 @@ private fun StudyHubAppShell(viewModel: StudyHubViewModel) {
                     }
                 }
             }
+            }
         }
+
+            AnimatedVisibility(
+                visible = showFloatingSplash,
+                enter = fadeIn(tween(100)) + scaleIn(
+                    initialScale = 0.94f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium,
+                    ),
+                ),
+                exit = fadeOut(tween(160)) + scaleOut(
+                    targetScale = 0.96f,
+                    animationSpec = tween(160),
+                ),
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.72f))
+                        .testTag("floating_splash_overlay"),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        tonalElevation = 4.dp,
+                        shadowElevation = 6.dp,
+                        border = BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+                        ),
+                        modifier = Modifier
+                            .padding(horizontal = 32.dp)
+                            .widthIn(min = 210.dp, max = 252.dp),
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 22.dp),
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.studyhub_logo),
+                                contentDescription = "StudyHub",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(14.dp)),
+                            )
+                            Text(
+                                text = "StudyHub",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(22.dp),
+                                strokeWidth = 2.5.dp,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = "প্রস্তুতি লোড হচ্ছে...",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

@@ -228,7 +228,7 @@ fun StudyMaterialsScreen(
             }
         }
 
-        item {
+        item(key = "materials_tabs", contentType = "tab_bar") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 MaterialTab.entries.forEach { tab ->
                     SelectableChoiceChip(
@@ -245,7 +245,7 @@ fun StudyMaterialsScreen(
 
         when (activeTab) {
             MaterialTab.NOTES -> {
-                item {
+                item(key = "materials_notes_search", contentType = "search_bar") {
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
@@ -257,7 +257,7 @@ fun StudyMaterialsScreen(
                     )
                 }
                 if (notedChapters.isEmpty()) {
-                    item {
+                    item(key = "materials_notes_empty", contentType = "empty_card") {
                         EmptyStateCard(
                             icon = Icons.Filled.EditNote,
                             title = "কোনো নোট সংরক্ষিত নেই",
@@ -265,7 +265,7 @@ fun StudyMaterialsScreen(
                         )
                     }
                 } else {
-                    items(notedChapters, key = { it.id }) { chapter ->
+                    items(notedChapters, key = { it.id }, contentType = { "note_card" }) { chapter ->
                         val sub = subjectsById[chapter.subjectId]
                         Card(
                             onClick = { onOpenChapter(chapter.id) },
@@ -305,7 +305,7 @@ fun StudyMaterialsScreen(
             }
             MaterialTab.BOOKMARKS -> {
                 if (bookmarkedChapters.isEmpty() && bookmarkedTopics.isEmpty()) {
-                    item {
+                    item(key = "materials_bookmarks_empty", contentType = "empty_card") {
                         EmptyStateCard(
                             icon = Icons.Filled.Bookmark,
                             title = "কোনো বুকমার্ক নেই",
@@ -313,7 +313,7 @@ fun StudyMaterialsScreen(
                         )
                     }
                 } else {
-                    items(bookmarkedChapters, key = { "ch_${it.id}" }) { ch ->
+                    items(bookmarkedChapters, key = { "ch_${it.id}" }, contentType = { "bookmark_chapter" }) { ch ->
                         val sub = subjectsById[ch.subjectId]
                         Card(
                             onClick = { onOpenChapter(ch.id) },
@@ -344,7 +344,7 @@ fun StudyMaterialsScreen(
                             }
                         }
                     }
-                    items(bookmarkedTopics, key = { "top_${it.id}" }) { topic ->
+                    items(bookmarkedTopics, key = { "top_${it.id}" }, contentType = { "bookmark_topic" }) { topic ->
                         val ch = chaptersById[topic.chapterId]
                         val sub = ch?.let { subjectsById[it.subjectId] }
                         Card(
@@ -376,17 +376,20 @@ fun StudyMaterialsScreen(
                 }
             }
             MaterialTab.ANALYTICS -> {
-                item {
+                item(key = "materials_analytics_card", contentType = "analytics_card") {
+                    val boardFocusCompleted = remember(boardFocusChapters) { boardFocusChapters.count { it.isCompleted } }
+                    val flashcardsMastered = remember(uiState.flashcards) { uiState.flashcards.count { it.masteryLevel == 2 } }
+                    val revisionQueueCount = remember(uiState.practiceQuestions) { uiState.practiceQuestions.count { it.needsRevision } }
                     SubjectAnalyticsCard(
                         subjectsWithStats = uiState.subjectsWithStats,
-                        boardFocusCompleted = boardFocusChapters.count { it.isCompleted },
+                        boardFocusCompleted = boardFocusCompleted,
                         boardFocusTotal = boardFocusChapters.size,
-                        flashcardsMastered = uiState.flashcards.count { it.masteryLevel == 2 },
+                        flashcardsMastered = flashcardsMastered,
                         flashcardsTotal = uiState.flashcards.size,
-                        revisionQueueCount = uiState.practiceQuestions.count { it.needsRevision },
+                        revisionQueueCount = revisionQueueCount,
                     )
                 }
-                items(uiState.subjectsWithStats, key = { "stat_${it.subject.id}" }) { stat ->
+                items(uiState.subjectsWithStats, key = { "stat_${it.subject.id}" }, contentType = { "analytics_row" }) { stat ->
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.surface,

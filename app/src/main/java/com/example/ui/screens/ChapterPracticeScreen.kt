@@ -50,10 +50,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.GuidanceEngine
+import com.example.domain.AiSuggestionSurface
 import com.example.domain.AiTaskState
 import com.example.domain.QuestionType
 import com.example.ui.StudyHubUiState
 import com.example.ui.StudyHubViewModel
+import com.example.ui.components.AiSuggestionButton
+import com.example.ui.components.AiSuggestionPreviewCard
 import com.example.ui.components.AuthErrorBanner
 import com.example.ui.components.BackNavigationButton
 import com.example.ui.components.ConfirmDestructiveDialog
@@ -166,22 +169,65 @@ fun ChapterPracticeScreen(
             }
         } else {
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    SelectableChoiceChip(
-                        label = "ফ্ল্যাশকার্ড (${GuidanceEngine.toBanglaDigits(flashcards.size)})",
-                        selected = activeMode == 0,
-                        onClick = { activeMode = 0 },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("practice_tab_flashcards"),
-                    )
-                    SelectableChoiceChip(
-                        label = "MCQ ও সৃজনশীল (${GuidanceEngine.toBanglaDigits(questions.size)})",
-                        selected = activeMode == 1,
-                        onClick = { activeMode = 1 },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("practice_tab_questions"),
+                val practiceSugState = uiState.suggestionStateFor(AiSuggestionSurface.PRACTICE, scopeId = chapterId)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        SelectableChoiceChip(
+                            label = "ফ্ল্যাশকার্ড (${GuidanceEngine.toBanglaDigits(flashcards.size)})",
+                            selected = activeMode == 0,
+                            onClick = { activeMode = 0 },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("practice_tab_flashcards"),
+                        )
+                        SelectableChoiceChip(
+                            label = "MCQ ও সৃজনশীল (${GuidanceEngine.toBanglaDigits(questions.size)})",
+                            selected = activeMode == 1,
+                            onClick = { activeMode = 1 },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("practice_tab_questions"),
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "অধ্যায়ের অনুশীলন কার্ড ও প্রশ্নের ঘাটতি যাচাই করুন",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        AiSuggestionButton(
+                            label = "AI Suggestion",
+                            isLoading = practiceSugState is AiTaskState.Loading,
+                            onClick = {
+                                viewModel.requestContextualAiSuggestions(
+                                    surface = AiSuggestionSurface.PRACTICE,
+                                    scopeId = chapterId,
+                                )
+                            },
+                            testTag = "chapter_practice_ai_suggestion_button",
+                        )
+                    }
+                    AiSuggestionPreviewCard(
+                        state = practiceSugState,
+                        onRefresh = {
+                            viewModel.requestContextualAiSuggestions(
+                                surface = AiSuggestionSurface.PRACTICE,
+                                scopeId = chapterId,
+                                forceRefresh = true,
+                            )
+                        },
+                        onDismiss = {
+                            viewModel.dismissContextualAiSuggestions(AiSuggestionSurface.PRACTICE)
+                        },
+                        onApplyItem = { item ->
+                            viewModel.applyContextualAiSuggestion(AiSuggestionSurface.PRACTICE, item)
+                        },
+                        testTagPrefix = "chapter_practice",
                     )
                 }
             }

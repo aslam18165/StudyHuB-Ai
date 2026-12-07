@@ -19,6 +19,7 @@ import com.example.domain.RevisionAiGuideResult
 import com.example.domain.RevisionConfidence
 import com.example.domain.RevisionRecallItem
 import com.example.domain.RevisionScopeMode
+import com.example.domain.SubjectDifficulty
 import com.example.domain.SyllabusDraftItem
 import com.example.domain.TopicRecheckItem
 import com.google.firebase.Firebase
@@ -354,7 +355,7 @@ internal fun mapAiErrorMessage(
 }
 
 class StudyHubAiRepository(
-    private val cacheStore: AiResponseCacheStore,
+    internal val cacheStore: AiResponseCacheStore,
 ) {
     private val textModelCache = ConcurrentHashMap<String, GenerativeModel>()
 
@@ -382,7 +383,7 @@ class StudyHubAiRepository(
         }
     }
 
-    private sealed interface DualSchema {
+    internal sealed interface DualSchema {
         fun toFirebaseSchema(): Schema
         fun toRestJson(): JSONObject
 
@@ -555,7 +556,7 @@ class StudyHubAiRepository(
         }
     }
 
-    private suspend fun executeStructuredJsonInference(
+    internal suspend fun executeStructuredJsonInference(
         runtimeConfig: AiRuntimeConfig,
         taskTier: AiTaskTier,
         prompt: String,
@@ -1695,6 +1696,37 @@ $instructionBlock
         cacheStore.putPersistentJsonObject(
             "${uidScope}:revision_records",
             JSONObject().put("records", arr),
+        )
+    }
+
+    fun loadSubjectDifficulties(uidScope: String): Map<Long, SubjectDifficulty> {
+        val root = cacheStore.getPersistentJsonObject("${uidScope}:subject_difficulties")
+            ?: return emptyMap()
+        val arr = root.optJSONArray("difficulties") ?: return emptyMap()
+        val out = LinkedHashMap<Long, SubjectDifficulty>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val subjectId = obj.optLong("subjectId", -1L)
+            if (subjectId <= 0L) continue
+            val levelName = obj.optString("difficulty").trim()
+            val difficulty = SubjectDifficulty.entries.firstOrNull { it.name == levelName } ?: continue
+            out[subjectId] = difficulty
+        }
+        return out
+    }
+
+    fun saveSubjectDifficulties(uidScope: String, difficulties: Map<Long, SubjectDifficulty>) {
+        val arr = JSONArray()
+        difficulties.forEach { (subjectId, diff) ->
+            arr.put(
+                JSONObject()
+                    .put("subjectId", subjectId)
+                    .put("difficulty", diff.name)
+            )
+        }
+        cacheStore.putPersistentJsonObject(
+            "${uidScope}:subject_difficulties",
+            JSONObject().put("difficulties", arr),
         )
     }
 

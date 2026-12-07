@@ -2,6 +2,7 @@ package com.example
 
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.data.ai.ContextualAiSuggestionEngine
 import com.example.data.ai.isNonTransientAiFailure
 import com.example.data.ai.isTransientAiFailure
 import com.example.data.ai.mapAiErrorMessage
@@ -20,14 +21,18 @@ import com.example.data.local.SyllabusTopicEntity
 import com.example.domain.AiEngineMode
 import com.example.domain.AiModelSelection
 import com.example.domain.AiPlannedChapterItem
+import com.example.domain.AiSuggestionActionType
+import com.example.domain.AiSuggestionSurface
 import com.example.domain.AiTaskTier
 import com.example.domain.ChapterPriority
+import com.example.domain.ChapterRevisionRecord
 import com.example.domain.DailyIntensity
 import com.example.domain.FocusProblemType
 import com.example.domain.MaterialThemeStyle
 import com.example.domain.QuestionType
 import com.example.domain.RevisionConfidence
 import com.example.domain.RevisionScopeMode
+import com.example.domain.SubjectDifficulty
 import com.example.domain.TextMergeMode
 import com.example.domain.ThemeColorPreset
 import com.example.domain.ThemeMode
@@ -1008,5 +1013,76 @@ class OfflineStudyGuidanceTest {
         assertEquals(RevisionConfidence.MODERATE, RevisionConfidence.fromLevel(2))
         assertEquals(RevisionConfidence.MASTERED, RevisionConfidence.fromLevel(3))
         assertEquals(RevisionConfidence.MODERATE, RevisionConfidence.fromLevel(99))
+    }
+
+    @Test
+    fun `book difficulty profiles auto-adjust with progress and weight today study minutes per book`() {
+        val hardSubject = SubjectEntity(1L, "হিসাববিজ্ঞান", "১ম পত্র", "ব্যবসায় শিক্ষা", "২৫৩", 1, true)
+        val easySubject = SubjectEntity(2L, "বাংলা", "১ম পত্র", "আবশ্যিক", "১০১", 2, true)
+        val subjects = listOf(hardSubject, easySubject)
+
+        val chHard = ChapterEntity(10L, 1L, 1, "জাবেদা", "", isCompleted = false, orderIndex = 1, priorityLevel = ChapterPriority.BOARD_FOCUS)
+        val chEasy = ChapterEntity(20L, 2L, 1, "গদ্য ১", "", isCompleted = false, orderIndex = 1, priorityLevel = ChapterPriority.NORMAL)
+        val chapters = listOf(chHard, chEasy)
+
+        // Manual MEDIUM for easySubject -> upgraded/kept vs weak HARD subject
+        val profiles = GuidanceEngine.computeSubjectDifficultyProfiles(
+            subjects = subjects,
+            chapters = chapters,
+            topics = emptyList(),
+            manualDifficulties = mapOf(1L to SubjectDifficulty.HARD, 2L to SubjectDifficulty.EASY),
+            revisionRecords = mapOf(10L to ChapterRevisionRecord(10L, revisionCount = 1, confidence = RevisionConfidence.NEEDS_WORK)),
+        )
+        val pHard = profiles[1L]!!
+        val pEasy = profiles[2L]!!
+        assertEquals(SubjectDifficulty.HARD, pHard.effectiveDifficulty)
+        assertEquals(SubjectDifficulty.EASY, pEasy.effectiveDifficulty)
+        assertTrue(pHard.effectiveWeight > pEasy.effectiveWeight)
+        assertTrue(pHard.autoAdjusted)
+
+        val guidance = GuidanceEngine.computeDailyGuidance(
+            subjects = subjects,
+            chapters = chapters,
+            topics = emptyList(),
+            intensity = DailyIntensity.BALANCED,
+            targetDays = null,
+            difficultyProfiles = profiles,
+            preferredDailyMinutes = 120,
+        )
+        assertEquals(120, guidance.plannedMinutes)
+        assertEquals(2, guidance.recommendations.size)
+        val hardRec = guidance.recommendations.first { it.subjectId == 1L }
+        val easyRec = guidance.recommendations.first { it.subjectId == 2L }
+        assertNotNull(hardRec.allocatedMinutes)
+        assertNotNull(easyRec.allocatedMinutes)
+        assertTrue(hardRec.allocatedMinutes!! > easyRec.allocatedMinutes!!)
+        assertEquals(120, guidance.recommendations.sumOf { it.allocatedMinutes ?: 0 })
+        assertEquals(2, guidance.bookTimeAllocations.size)
+        assertEquals(120, guidance.bookTimeAllocations.sumOf { it.allocatedMinutes })
+    }
+
+    @Test
+    fun `contextual offline ai suggestion engine analyzes missing subjects without duplicating existing ones`() {
+        val existingSubjects = listOf(
+            SubjectEntity(1L, "হিসাববিজ্ঞান", "১ম পত্র", "ব্যবসায় শিক্ষা", "২৫৩", 1, true),
+            SubjectEntity(2L, "ব্যবসায় সংগঠন ও ব্যবস্থাপনা", "১ম পত্র", "ব্যবসায় শিক্ষা", "২৭৭", 2, true),
+        )
+        val bundle = ContextualAiSuggestionEngine.buildOfflineFallback(
+            surface = AiSuggestionSurface.SUBJECTS,
+            scopeId = -1L,
+            subjects = existingSubjects,
+            chapters = emptyList(),
+            topics = emptyList(),
+            flashcards = emptyList(),
+            questions = emptyList(),
+            revisionRecords = emptyMap(),
+            difficultyProfiles = emptyMap(),
+            todayRecommendations = emptyList(),
+            dailyMinutes = 120,
+        )
+        assertTrue(bundle.items.isNotEmpty())
+        assertTrue(bundle.items.any { it.subjectName == "অর্থনীতি" })
+        assertTrue(bundle.items.all { it.actionType == AiSuggestionActionType.ADD_SUBJECT })
+        assertFalse(bundle.items.any { it.subjectName == "হিসাববিজ্ঞান" && it.subjectPaper == "১ম পত্র" })
     }
 }

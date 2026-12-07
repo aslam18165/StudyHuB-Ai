@@ -166,10 +166,21 @@ suspend fun verifyAppCheckTokenLive(
                         Log.w(TAG, "App Check token probe failed", err)
                         if (cont.isActive) {
                             val detail = err.message.orEmpty()
+                            val lower = detail.lowercase()
                             val msg = when {
-                                "403" in detail || "app attestation" in detail.lowercase() || "not registered" in detail.lowercase() ->
-                                    "App Check যাচাই ব্যর্থ (403): এই ডিভাইসের Debug/Release টোকেন Firebase Console-এ অনুমোদিত নয়।"
-                                "network" in detail.lowercase() ->
+                                "403" in detail || "app attestation" in lower || "not registered" in lower ->
+                                    if (base.isDebugBuild && !base.hasIntentDebugToken) {
+                                        "App Check যাচাই ব্যর্থ (403): এই ডিভাইসের নিচের Debug Token-টি Firebase Console > App Check-এ নিবন্ধিত নয়। টোকেনটি কপি করে Console-এ যোগ করুন অথবা 'নিজস্ব API Key' ব্যবহার করুন।"
+                                    } else {
+                                        "App Check যাচাই ব্যর্থ (403): Firebase App Check টোকেন অনুমোদিত নয়। অ্যাপ রিফ্রেশ/পুনরায় চালু করে যাচাই করুন অথবা 'নিজস্ব API Key' ব্যবহার করুন।"
+                                    }
+                                "no appcheckprovider" in lower || "provider" in lower ->
+                                    if (!base.isDebugBuild && !base.hasRecaptchaSiteKey) {
+                                        "Release বিল্ডে reCAPTCHA site key পাওয়া যায়নি।"
+                                    } else {
+                                        "App Check প্রোভাইডার চালু করা যায়নি: $detail"
+                                    }
+                                "network" in lower ->
                                     "ইন্টারনেট সংযোগ না থাকায় App Check টোকেন যাচাই করা যায়নি।"
                                 detail.isNotBlank() ->
                                     "App Check ত্রুটি: $detail"

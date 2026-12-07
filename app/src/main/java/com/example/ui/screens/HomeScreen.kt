@@ -1,11 +1,19 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -79,6 +87,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -89,6 +98,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.GuidanceEngine
+import com.example.domain.AiSuggestionSurface
 import com.example.domain.AiTaskState
 import com.example.domain.DailyIntensity
 import com.example.domain.DailyRecommendationItem
@@ -98,7 +108,10 @@ import com.example.ui.StudyHubUiState
 import com.example.ui.StudyHubViewModel
 import com.example.ui.formatStudyMinutesBn
 import com.example.ui.components.AddMoreStudySheet
+import com.example.ui.components.AiSuggestionButton
+import com.example.ui.components.AiSuggestionPreviewCard
 import com.example.ui.components.AuthErrorBanner
+import com.example.ui.components.BookTimeBreakdownCard
 import com.example.ui.components.ChapterPriorityBadge
 import com.example.ui.components.CompletedStudiesSheet
 import com.example.ui.components.EmptyStateCard
@@ -107,6 +120,7 @@ import com.example.ui.components.ModeStatusPill
 import com.example.ui.components.SectionHeaderRow
 import com.example.ui.components.StudyGoalDialog
 import com.example.ui.components.StudyInfoDialog
+import com.example.ui.components.SubjectDifficultyBadge
 import com.example.ui.components.SubjectProgressRingCard
 import com.example.ui.components.WeeklyStreakStripCard
 import com.example.ui.components.studyCardBorder
@@ -138,8 +152,38 @@ fun HomeScreen(
 
     val stats = uiState.summaryStats
     val guidance = uiState.dailyStudyGuidance
-    val remainingChapters = maxOf(0, stats.totalChapters - stats.completedChapters)
-    val revisionNeededCount = uiState.practiceQuestions.count { it.needsRevision }
+    val remainingChapters = remember(stats.totalChapters, stats.completedChapters) {
+        maxOf(0, stats.totalChapters - stats.completedChapters)
+    }
+    val revisionNeededCount = remember(uiState.practiceQuestions) {
+        uiState.practiceQuestions.count { it.needsRevision }
+    }
+    val orderedRecommendations = remember(guidance.recommendations) {
+        guidance.recommendations.sortedBy { it.isTodayTargetCompleted }
+    }
+    val topFocusProblems = remember(uiState.focusProblems) {
+        uiState.focusProblems.take(6)
+    }
+    val badgeLabel = remember(guidance.recommendations.size, guidance.isTodayTargetCompleted, guidance.completedTodayCount) {
+        when {
+            guidance.recommendations.isEmpty() -> null
+            guidance.isTodayTargetCompleted -> "সব সম্পন্ন"
+            else -> "${GuidanceEngine.toBanglaDigits(guidance.completedTodayCount)}/${GuidanceEngine.toBanglaDigits(guidance.recommendations.size)} সম্পন্ন"
+        }
+    }
+    val completedActionLabel = remember(guidance.recommendations, uiState.chapters) {
+        val todayDoneIds = guidance.recommendations
+            .filter { it.isTodayTargetCompleted || it.targetTopics.any { t -> t.isCompleted } }
+            .map { it.chapterId }
+            .toSet()
+        val extraDoneChapters = uiState.chapters.count { it.isCompleted && it.id !in todayDoneIds }
+        val completedActionCount = todayDoneIds.size + extraDoneChapters
+        if (completedActionCount > 0) {
+            "শেষ করা (${GuidanceEngine.toBanglaDigits(completedActionCount)})"
+        } else {
+            "শেষ করা"
+        }
+    }
     val textMerge = LocalStudyTextMerge.current
 
     LazyColumn(
@@ -155,7 +199,7 @@ fun HomeScreen(
             .statusBarsPadding()
             .testTag("home_screen"),
     ) {
-        item {
+        item(key = "home_top_header", contentType = "header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -264,23 +308,7 @@ fun HomeScreen(
             }
         }
 
-        item {
-            val badgeLabel = when {
-                guidance.recommendations.isEmpty() -> null
-                guidance.isTodayTargetCompleted -> "সব সম্পন্ন"
-                else -> "${GuidanceEngine.toBanglaDigits(guidance.completedTodayCount)}/${GuidanceEngine.toBanglaDigits(guidance.recommendations.size)} সম্পন্ন"
-            }
-            val todayDoneIds = guidance.recommendations
-                .filter { it.isTodayTargetCompleted || it.targetTopics.any { t -> t.isCompleted } }
-                .map { it.chapterId }
-                .toSet()
-            val extraDoneChapters = uiState.chapters.count { it.isCompleted && it.id !in todayDoneIds }
-            val completedActionCount = todayDoneIds.size + extraDoneChapters
-            val completedActionLabel = if (completedActionCount > 0) {
-                "শেষ করা (${GuidanceEngine.toBanglaDigits(completedActionCount)})"
-            } else {
-                "শেষ করা"
-            }
+        item(key = "home_today_section_header", contentType = "section_header") {
             SectionHeaderRow(
                 icon = Icons.Filled.EditNote,
                 title = "আজকের প্রস্তাবিত পড়া",
@@ -345,6 +373,48 @@ fun HomeScreen(
         }
 
         if (todayTargetExpanded) {
+            val todaySugState = uiState.suggestionStateFor(AiSuggestionSurface.TODAY_TARGET)
+            item(key = "today_target_ai_suggestion_bar") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "সহজ/কঠিন বই ও রুটিন অনুযায়ী পড়া বাছাই",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        AiSuggestionButton(
+                            label = "AI Suggestion",
+                            isLoading = todaySugState is AiTaskState.Loading,
+                            onClick = {
+                                viewModel.requestContextualAiSuggestions(AiSuggestionSurface.TODAY_TARGET)
+                            },
+                            testTag = "home_today_ai_suggestion_button",
+                        )
+                    }
+                    AiSuggestionPreviewCard(
+                        state = todaySugState,
+                        onRefresh = {
+                            viewModel.requestContextualAiSuggestions(
+                                surface = AiSuggestionSurface.TODAY_TARGET,
+                                forceRefresh = true,
+                            )
+                        },
+                        onDismiss = {
+                            viewModel.dismissContextualAiSuggestions(AiSuggestionSurface.TODAY_TARGET)
+                        },
+                        onApplyItem = { item ->
+                            viewModel.applyContextualAiSuggestion(AiSuggestionSurface.TODAY_TARGET, item)
+                        },
+                        testTagPrefix = "home_today",
+                    )
+                }
+            }
+
             when {
                 guidance.recommendations.isEmpty() -> {
                     item(key = "daily_target_empty_or_all_done") {
@@ -421,8 +491,22 @@ fun HomeScreen(
                     }
                 }
                 else -> {
-                    val orderedRecommendations = guidance.recommendations.sortedBy { it.isTodayTargetCompleted }
-                    items(orderedRecommendations, key = { it.chapterId }) { rec ->
+                    if (guidance.bookTimeAllocations.isNotEmpty()) {
+                        item(key = "today_book_time_breakdown") {
+                            BookTimeBreakdownCard(
+                                allocations = guidance.bookTimeAllocations,
+                                totalMinutes = guidance.plannedMinutes
+                                    ?: uiState.preferences.dailyStudyMinutes
+                                    ?: 120,
+                            )
+                        }
+                    }
+
+                    items(
+                        items = orderedRecommendations,
+                        key = { it.chapterId },
+                        contentType = { "daily_rec_card" },
+                    ) { rec ->
                         DailyRecommendationCard(
                             item = rec,
                             onClick = { onOpenChapter(rec.chapterId) },
@@ -475,7 +559,7 @@ fun HomeScreen(
             )
         }
 
-        item {
+        item(key = "home_daily_ai_insight", contentType = "ai_insight_card") {
             DailyAiInsightCard(
                 uiState = uiState,
                 onRequestInsight = { force -> viewModel.requestDailyAiInsight(force) },
@@ -486,7 +570,7 @@ fun HomeScreen(
             )
         }
 
-        item {
+        item(key = "home_overall_progress", contentType = "hero_progress_card") {
             Card(
                 onClick = { progressExpanded = !progressExpanded },
                 shape = RoundedCornerShape(20.dp),
@@ -534,8 +618,16 @@ fun HomeScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            val heroProgressAnimated by animateFloatAsState(
+                                targetValue = stats.overallProgressFraction.coerceIn(0f, 1f),
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow,
+                                ),
+                                label = "home_hero_progress",
+                            )
                             LinearProgressIndicator(
-                                progress = { stats.overallProgressFraction.coerceIn(0f, 1f) },
+                                progress = { heroProgressAnimated },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(6.dp)
@@ -543,17 +635,28 @@ fun HomeScreen(
                                 strokeCap = StrokeCap.Round,
                             )
                         }
+                        val heroChevronRotation by animateFloatAsState(
+                            targetValue = if (progressExpanded) 180f else 0f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMediumLow,
+                            ),
+                            label = "hero_chevron",
+                        )
                         Icon(
-                            imageVector = if (progressExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                            imageVector = Icons.Filled.ExpandMore,
                             contentDescription = if (progressExpanded) "সংক্ষিপ্ত করুন" else "বিস্তারিত দেখুন",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.graphicsLayer { rotationZ = heroChevronRotation },
                         )
                     }
 
                     AnimatedVisibility(
                         visible = progressExpanded,
-                        enter = fadeIn(tween(200)) + expandVertically(tween(220)),
-                        exit = fadeOut(tween(150)) + shrinkVertically(tween(200)),
+                        enter = fadeIn(tween(180)) + expandVertically(
+                            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                        ),
+                        exit = fadeOut(tween(140)) + shrinkVertically(tween(180)),
                     ) {
                         Column {
                             Box(
@@ -690,11 +793,11 @@ fun HomeScreen(
             }
         }
 
-        item {
+        item(key = "home_weekly_streak", contentType = "streak_card") {
             WeeklyStreakStripCard(streak = uiState.studyStreakSummary)
         }
 
-        item {
+        item(key = "home_revision_quiz_banner_item", contentType = "banner_card") {
             Card(
                 onClick = onOpenRevisionQuiz,
                 shape = RoundedCornerShape(20.dp),
@@ -756,7 +859,7 @@ fun HomeScreen(
         }
 
         if (uiState.subjectsWithStats.isNotEmpty()) {
-            item {
+            item(key = "home_subject_progress_carousel", contentType = "subject_carousel") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SectionHeaderRow(
                         icon = Icons.Filled.MenuBook,
@@ -769,7 +872,11 @@ fun HomeScreen(
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        items(uiState.subjectsWithStats, key = { it.subject.id }) { item ->
+                        items(
+                            items = uiState.subjectsWithStats,
+                            key = { it.subject.id },
+                            contentType = { "subject_ring_card" },
+                        ) { item ->
                             SubjectProgressRingCard(
                                 item = item,
                                 onClick = { onOpenSubject(item.subject.id) },
@@ -780,7 +887,7 @@ fun HomeScreen(
             }
         }
 
-        item {
+        item(key = "home_focus_problems_header", contentType = "section_header") {
             SectionHeaderRow(
                 icon = Icons.Filled.WarningAmber,
                 title = "মনোযোগ প্রয়োজন এমন অধ্যায়",
@@ -789,7 +896,7 @@ fun HomeScreen(
         }
 
         if (uiState.focusProblems.isEmpty()) {
-            item {
+            item(key = "home_focus_problems_empty", contentType = "empty_card") {
                 EmptyStateCard(
                     icon = Icons.Filled.CheckCircle,
                     title = "কোনো অসমাপ্ত জট পাওয়া যায়নি",
@@ -797,7 +904,11 @@ fun HomeScreen(
                 )
             }
         } else {
-            items(uiState.focusProblems.take(6), key = { it.id }) { problem ->
+            items(
+                items = topFocusProblems,
+                key = { it.id },
+                contentType = { "focus_problem_card" },
+            ) { problem ->
                 FocusProblemCard(
                     item = problem,
                     onClick = { onOpenChapter(problem.chapterId) },
@@ -914,16 +1025,17 @@ private fun DailyRecommendationCard(
     val textMerge = LocalStudyTextMerge.current
     val semantic = LocalStudySemanticColors.current
     val isDone = item.isTodayTargetCompleted
+    val cardBorderColor by animateColorAsState(
+        targetValue = if (isDone) semantic.verifiedFg.copy(alpha = 0.48f) else MaterialTheme.colorScheme.outlineVariant,
+        animationSpec = tween(200),
+        label = "rec_border_${item.chapterId}",
+    )
 
     Card(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
         colors = studyCardColors(),
-        border = if (isDone) {
-            BorderStroke(1.dp, semantic.verifiedFg.copy(alpha = 0.45f))
-        } else {
-            studyCardBorder()
-        },
+        border = if (isDone) BorderStroke(1.1.dp, cardBorderColor) else studyCardBorder(),
         modifier = Modifier
             .fillMaxWidth()
             .studyCardGlow(16.dp)
@@ -942,11 +1054,20 @@ private fun DailyRecommendationCard(
                     .minimumInteractiveComponentSize()
                     .testTag("complete_rec_${item.chapterId}"),
             ) {
-                Icon(
-                    imageVector = if (isDone) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
-                    contentDescription = if (isDone) "সম্পন্ন হয়েছে (আনডু করতে চাপুন)" else "সম্পন্ন হিসেবে চিহ্নিত করুন",
-                    tint = if (isDone) semantic.verifiedFg else MaterialTheme.colorScheme.primary,
-                )
+                AnimatedContent(
+                    targetState = isDone,
+                    transitionSpec = {
+                        (fadeIn(tween(150)) + scaleIn(initialScale = 0.78f, animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy))) togetherWith
+                            (fadeOut(tween(100)) + scaleOut(targetScale = 0.8f))
+                    },
+                    label = "rec_check_${item.chapterId}",
+                ) { done ->
+                    Icon(
+                        imageVector = if (done) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                        contentDescription = if (done) "সম্পন্ন হয়েছে (আনডু করতে চাপুন)" else "সম্পন্ন হিসেবে চিহ্নিত করুন",
+                        tint = if (done) semantic.verifiedFg else MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
             Column(
                 verticalArrangement = Arrangement.spacedBy(if (textMerge.enabled) 4.dp else 6.dp),
@@ -974,6 +1095,12 @@ private fun DailyRecommendationCard(
                     }
                     Box(modifier = Modifier.align(Alignment.CenterVertically)) {
                         ChapterPriorityBadge(priorityLevel = item.priorityLevel)
+                    }
+                    Box(modifier = Modifier.align(Alignment.CenterVertically)) {
+                        SubjectDifficultyBadge(
+                            difficulty = item.subjectDifficulty,
+                            autoAdjusted = item.isDifficultyAutoAdjusted,
+                        )
                     }
                     item.allocatedMinutes?.let { minutes ->
                         Surface(

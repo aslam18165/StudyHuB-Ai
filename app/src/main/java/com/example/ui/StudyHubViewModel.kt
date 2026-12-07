@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ai.AiRuntimeConfig
+import com.example.data.ai.ContextualAiSuggestionEngine
 import com.example.data.ai.StudyHubAiRepository
 import com.example.data.auth.GoogleAuthManager
 import com.example.data.local.AiResponseCacheStore
@@ -22,11 +23,15 @@ import com.example.data.local.StudyPreferencesData
 import com.example.data.local.StudyPreferencesStore
 import com.example.data.local.SubjectEntity
 import com.example.data.local.SyllabusTopicEntity
+import com.example.domain.AiContextSuggestionBundle
 import com.example.domain.AiDailyTargetPlan
 import com.example.domain.AiEngineMode
 import com.example.domain.AiModelSelection
 import com.example.domain.AiModeStatus
 import com.example.domain.AiPlannedChapterItem
+import com.example.domain.AiSuggestionActionType
+import com.example.domain.AiSuggestionItem
+import com.example.domain.AiSuggestionSurface
 import com.example.domain.AiTaskState
 import com.example.domain.AuthUserSummary
 import com.example.domain.ChapterDraftItem
@@ -51,6 +56,8 @@ import com.example.domain.ChapterRevisionRecord
 import com.example.domain.ScopedAiState
 import com.example.domain.StudyStreakSummary
 import com.example.domain.StudySummaryStats
+import com.example.domain.SubjectDifficulty
+import com.example.domain.SubjectDifficultyProfile
 import com.example.domain.SubjectWithStats
 import com.example.domain.SyllabusDraftItem
 import com.example.domain.TextMergeMode
@@ -62,6 +69,7 @@ import com.example.domain.VerificationStatus
 import com.example.security.AppCheckDiagnosticInfo
 import com.example.security.readLocalAppCheckMetadata
 import com.example.security.verifyAppCheckTokenLive
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -73,6 +81,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -81,6 +90,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
+@Immutable
 data class StudyHubUiState(
     val isSeeded: Boolean = false,
     val preferences: StudyPreferencesData = StudyPreferencesData(),
@@ -143,8 +153,18 @@ data class StudyHubUiState(
     val dailyTargetPlanner: DailyTargetPlannerUiState = DailyTargetPlannerUiState(),
     val revisionRecords: Map<Long, ChapterRevisionRecord> = emptyMap(),
     val revisionAiGuideState: AiTaskState<RevisionAiGuideResult> = AiTaskState.Idle,
+    val subjectDifficultyProfiles: Map<Long, SubjectDifficultyProfile> = emptyMap(),
+    val contextSuggestionsBySurface: Map<AiSuggestionSurface, ScopedAiState<AiContextSuggestionBundle>> = emptyMap(),
     val isRefreshingApp: Boolean = false,
-)
+) {
+    fun suggestionStateFor(
+        surface: AiSuggestionSurface,
+        scopeId: Long = -1L,
+    ): AiTaskState<AiContextSuggestionBundle> {
+        val entry = contextSuggestionsBySurface[surface] ?: return AiTaskState.Idle
+        return if (scopeId == -1L || entry.targetId == scopeId) entry.state else AiTaskState.Idle
+    }
+}
 
 class StudyHubViewModel(application: Application) : AndroidViewModel(application) {
     private val dao = StudyDatabase.getInstance(application).studyDao()
@@ -172,6 +192,7 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
     private val practiceDraftState = MutableStateFlow(ScopedAiState<List<PracticeQuestionDraftItem>>(-1L, AiTaskState.Idle))
     private val quizAiSessionState = MutableStateFlow(QuizAiSessionSnapshot())
     private val revisionSessionState = MutableStateFlow(RevisionSessionSnapshot())
+    private val uxSessionState = MutableStateFlow(StudyUxSessionSnapshot())
     private val dailyTargetPlannerState = MutableStateFlow(DailyTargetPlannerUiState())
     private val isRefreshingApp = MutableStateFlow(false)
 
@@ -184,6 +205,11 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
     private data class RevisionSessionSnapshot(
         val records: Map<Long, ChapterRevisionRecord> = emptyMap(),
         val aiGuide: AiTaskState<RevisionAiGuideResult> = AiTaskState.Idle,
+    )
+
+    private data class StudyUxSessionSnapshot(
+        val manualDifficulties: Map<Long, SubjectDifficulty> = emptyMap(),
+        val suggestionsBySurface: Map<AiSuggestionSurface, ScopedAiState<AiContextSuggestionBundle>> = emptyMap(),
     )
 
     private var activeChapterDraftTargetId: Long = -1L
@@ -209,6 +235,7 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
     private var liveQuizJob: Job? = null
     private var quizAnalysisJob: Job? = null
     private var revisionGuideJob: Job? = null
+    private val suggestionJobs = mutableMapOf<AiSuggestionSurface, Job>()
 
     private data class CoreDbSnapshot(
         val subjects: List<SubjectEntity>,
@@ -314,14 +341,40 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         )
     }
 
-    val uiState: StateFlow<StudyHubUiState> = combine(
+    private data class DerivedStudyCoreSnapshot(
+        val db: CoreDbSnapshot,
+        val subjectsWithStats: List<SubjectWithStats>,
+        val summaryStats: StudySummaryStats,
+        val dailyGuidance: DailyStudyGuidance,
+        val focusProblems: List<FocusProblemItem>,
+        val studyStreakSummary: StudyStreakSummary,
+        val difficultyProfiles: Map<Long, SubjectDifficultyProfile>,
+    )
+
+    private val planningPrefsFlow = prefsStore.preferencesFlow
+        .map { Triple(it.dailyIntensity, it.targetDays, it.dailyStudyMinutes) }
+        .distinctUntilChanged()
+
+    private val revisionRecordsFlow = revisionSessionState
+        .map { it.records }
+        .distinctUntilChanged()
+
+    private val manualDifficultiesFlow = uxSessionState
+        .map { it.manualDifficulties }
+        .distinctUntilChanged()
+
+    private val activePlanFlow = dailyTargetPlannerState
+        .map { it.activePlan }
+        .distinctUntilChanged()
+
+    private val derivedCoreFlow = combine(
         coreDbFlow,
-        authStatusFlow,
-        aiAndFeedbackFlow,
-        combine(quizAiSessionState, revisionSessionState) { q, r -> q to r },
-        dailyTargetPlannerState,
-    ) { dbSnap, authSnap, aiSnap, sessionPair, plannerSnap ->
-        val (quizAiSnap, revisionSnap) = sessionPair
+        planningPrefsFlow,
+        revisionRecordsFlow,
+        manualDifficultiesFlow,
+        activePlanFlow,
+    ) { dbSnap, prefTriple, revisionRecords, manualDifficulties, activePlan ->
+        val (dailyIntensity, targetDays, dailyStudyMinutes) = prefTriple
         val subjects = dbSnap.subjects
         val chapters = dbSnap.chapters
         val topics = dbSnap.topics
@@ -331,6 +384,15 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
 
         val chaptersBySubject = chapters.groupBy { it.subjectId }
         val topicsByChapter = topics.groupBy { it.chapterId }
+        val difficultyProfiles = GuidanceEngine.computeSubjectDifficultyProfiles(
+            subjects = subjects,
+            chapters = chapters,
+            topics = topics,
+            manualDifficulties = manualDifficulties,
+            revisionRecords = revisionRecords,
+            flashcards = flashcards,
+            practiceQuestions = practiceQuestions,
+        )
 
         val subjectsWithStats = subjects.map { subject ->
             val subChapters = chaptersBySubject[subject.id].orEmpty()
@@ -342,6 +404,7 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
                 subChapters.isNotEmpty() -> completedChapters.toFloat() / subChapters.size.toFloat()
                 else -> 0f
             }
+            val diffProfile = difficultyProfiles[subject.id]
             SubjectWithStats(
                 subject = subject,
                 totalChapters = subChapters.size,
@@ -353,6 +416,10 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
                 verifiedChapters = subChapters.count { it.verificationStatus == VerificationStatus.USER_VERIFIED },
                 progressFraction = fraction,
                 progressPercent = (fraction * 100f).roundToInt().coerceIn(0, 100),
+                manualDifficulty = diffProfile?.manualDifficulty ?: GuidanceEngine.defaultDifficultyForSubject(subject),
+                effectiveDifficulty = diffProfile?.effectiveDifficulty ?: GuidanceEngine.defaultDifficultyForSubject(subject),
+                isDifficultyAutoAdjusted = diffProfile?.autoAdjusted ?: false,
+                difficultyAutoNoteBn = diffProfile?.autoReasonBn.orEmpty(),
             )
         }
 
@@ -385,6 +452,52 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
             overallPercent = (overallFraction * 100f).roundToInt().coerceIn(0, 100),
         )
 
+        val todayKey = GuidanceEngine.todayDateKey()
+        val activeLockedPlan = activePlan?.takeIf { it.dateKey == todayKey }
+        val resolvedLocked = activeLockedPlan?.let { plan ->
+            GuidanceEngine.resolveLockedDailyGuidance(
+                plan = plan,
+                subjects = subjects,
+                chapters = chapters,
+                topics = topics,
+                intensity = dailyIntensity,
+                targetDays = targetDays,
+                preferredDailyMinutes = dailyStudyMinutes,
+                difficultyProfiles = difficultyProfiles,
+            )
+        }
+
+        val computedDailyGuidance = resolvedLocked ?: GuidanceEngine.computeDailyGuidance(
+            subjects = subjects,
+            chapters = chapters,
+            topics = topics,
+            intensity = dailyIntensity,
+            targetDays = targetDays,
+            difficultyProfiles = difficultyProfiles,
+            preferredDailyMinutes = dailyStudyMinutes,
+        )
+
+        DerivedStudyCoreSnapshot(
+            db = dbSnap,
+            subjectsWithStats = subjectsWithStats,
+            summaryStats = summaryStats,
+            dailyGuidance = computedDailyGuidance,
+            focusProblems = GuidanceEngine.computeFocusProblems(subjects, chapters, topics),
+            studyStreakSummary = GuidanceEngine.computeStudyStreak(activityDays),
+            difficultyProfiles = difficultyProfiles,
+        )
+    }.flowOn(Dispatchers.Default)
+
+    val uiState: StateFlow<StudyHubUiState> = combine(
+        derivedCoreFlow,
+        authStatusFlow,
+        aiAndFeedbackFlow,
+        combine(quizAiSessionState, revisionSessionState, uxSessionState) { q, r, u -> Triple(q, r, u) },
+        dailyTargetPlannerState,
+    ) { coreSnap, authSnap, aiSnap, sessionTriple, plannerSnap ->
+        val (quizAiSnap, revisionSnap, uxSnap) = sessionTriple
+        val dbSnap = coreSnap.db
+
         val isSignedIn = authSnap.user != null
         val engineMode = authSnap.prefs.aiEngineMode
         val hasCustomKey = authSnap.prefs.customGeminiApiKey.isNotBlank()
@@ -396,28 +509,6 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
             engineMode == AiEngineMode.CUSTOM_API_KEY -> "নিজস্ব Gemini API Key সক্রিয়"
             else -> "Firebase AI (লগইন ছাড়াই)"
         }
-
-        val todayKey = GuidanceEngine.todayDateKey()
-        val activeLockedPlan = plannerSnap.activePlan?.takeIf { it.dateKey == todayKey }
-        val resolvedLocked = activeLockedPlan?.let { plan ->
-            GuidanceEngine.resolveLockedDailyGuidance(
-                plan = plan,
-                subjects = subjects,
-                chapters = chapters,
-                topics = topics,
-                intensity = authSnap.prefs.dailyIntensity,
-                targetDays = authSnap.prefs.targetDays,
-                preferredDailyMinutes = authSnap.prefs.dailyStudyMinutes,
-            )
-        }
-
-        val computedDailyGuidance = resolvedLocked ?: GuidanceEngine.computeDailyGuidance(
-            subjects = subjects,
-            chapters = chapters,
-            topics = topics,
-            intensity = authSnap.prefs.dailyIntensity,
-            targetDays = authSnap.prefs.targetDays,
-        ).copy(plannedMinutes = authSnap.prefs.dailyStudyMinutes)
 
         StudyHubUiState(
             isSeeded = authSnap.seeded,
@@ -436,17 +527,17 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
                 modelSelection = authSnap.prefs.aiModelSelection,
                 hasCustomApiKey = hasCustomKey,
             ),
-            subjects = subjects,
-            chapters = chapters,
-            topics = topics,
-            flashcards = flashcards,
-            practiceQuestions = practiceQuestions,
-            activityDays = activityDays,
-            subjectsWithStats = subjectsWithStats,
-            summaryStats = summaryStats,
-            dailyStudyGuidance = computedDailyGuidance,
-            focusProblems = GuidanceEngine.computeFocusProblems(subjects, chapters, topics),
-            studyStreakSummary = GuidanceEngine.computeStudyStreak(activityDays),
+            subjects = dbSnap.subjects,
+            chapters = dbSnap.chapters,
+            topics = dbSnap.topics,
+            flashcards = dbSnap.flashcards,
+            practiceQuestions = dbSnap.practiceQuestions,
+            activityDays = dbSnap.activityDays,
+            subjectsWithStats = coreSnap.subjectsWithStats,
+            summaryStats = coreSnap.summaryStats,
+            dailyStudyGuidance = coreSnap.dailyGuidance,
+            focusProblems = coreSnap.focusProblems,
+            studyStreakSummary = coreSnap.studyStreakSummary,
             backupFeedbackState = aiSnap.backup,
             aiPingState = aiSnap.ping,
             appCheckDiagnostic = aiSnap.appCheckDiag,
@@ -464,6 +555,8 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
             dailyTargetPlanner = plannerSnap,
             revisionRecords = revisionSnap.records,
             revisionAiGuideState = revisionSnap.aiGuide,
+            subjectDifficultyProfiles = coreSnap.difficultyProfiles,
+            contextSuggestionsBySurface = uxSnap.suggestionsBySurface,
             isRefreshingApp = aiSnap.refreshing,
         )
     }.stateIn(
@@ -498,7 +591,22 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
                         primary
                     }
                 }
+                val loadedDifficulties = withContext(Dispatchers.IO) {
+                    val primary = aiRepository.loadSubjectDifficulties(scope)
+                    if (primary.isEmpty() && user != null) {
+                        val guest = aiRepository.loadSubjectDifficulties("local_guest")
+                        if (guest.isNotEmpty()) {
+                            aiRepository.saveSubjectDifficulties(scope, guest)
+                            guest
+                        } else {
+                            primary
+                        }
+                    } else {
+                        primary
+                    }
+                }
                 revisionSessionState.value = revisionSessionState.value.copy(records = loadedRevisions)
+                uxSessionState.value = uxSessionState.value.copy(manualDifficulties = loadedDifficulties)
                 dailyLockMutex.withLock {
                     val todayKey = GuidanceEngine.todayDateKey()
                     val current = dailyTargetPlannerState.value.activePlan
@@ -777,7 +885,13 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
             val guestRevisions = withContext(Dispatchers.IO) {
                 aiRepository.loadRevisionRecords("local_guest")
             }
+            val guestDifficulties = withContext(Dispatchers.IO) {
+                aiRepository.loadSubjectDifficulties("local_guest")
+            }
             revisionSessionState.value = RevisionSessionSnapshot(records = guestRevisions)
+            suggestionJobs.values.forEach { it.cancel() }
+            suggestionJobs.clear()
+            uxSessionState.value = StudyUxSessionSnapshot(manualDifficulties = guestDifficulties)
             dailyPlannerJob?.cancel()
             extraStudyJob?.cancel()
             dailyLockMutex.withLock {
@@ -806,7 +920,9 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
             val scope = activeCacheScope()
             cachedAiCount.value = aiRepository.countCacheForUser(scope)
             val revRecords = withContext(Dispatchers.IO) { aiRepository.loadRevisionRecords(scope) }
+            val loadedDifficulties = withContext(Dispatchers.IO) { aiRepository.loadSubjectDifficulties(scope) }
             revisionSessionState.value = revisionSessionState.value.copy(records = revRecords)
+            uxSessionState.value = uxSessionState.value.copy(manualDifficulties = loadedDifficulties)
             ensureTodayLockedPlanBeforeMutation()
             delay(250)
             isRefreshingApp.value = false
@@ -838,12 +954,29 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
     }
 
     // Subject CRUD
-    fun addSubject(nameBn: String, paperLabel: String, category: String, codeLabel: String) {
+    fun setSubjectDifficulty(subjectId: Long, difficulty: SubjectDifficulty) {
+        val scope = activeCacheScope()
+        val updated = uxSessionState.value.manualDifficulties.toMutableMap()
+        updated[subjectId] = difficulty
+        uxSessionState.value = uxSessionState.value.copy(manualDifficulties = updated)
+        viewModelScope.launch(Dispatchers.IO) {
+            aiRepository.saveSubjectDifficulties(scope, updated)
+        }
+    }
+
+    fun addSubject(
+        nameBn: String,
+        paperLabel: String,
+        category: String,
+        codeLabel: String,
+        difficulty: SubjectDifficulty? = null,
+    ) {
         val cleanName = nameBn.trim()
         if (cleanName.isEmpty()) return
+        val scope = activeCacheScope()
         viewModelScope.launch(Dispatchers.IO) {
             val nextOrder = (uiState.value.subjects.maxOfOrNull { it.displayOrder } ?: 0) + 1
-            dao.insertSubject(
+            val insertedId = dao.insertSubject(
                 SubjectEntity(
                     nameBn = cleanName,
                     paperLabel = paperLabel.ifBlank { "আবশ্যিক" },
@@ -853,6 +986,12 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
                     isStarterTemplate = false,
                 )
             )
+            if (difficulty != null && insertedId > 0L) {
+                val updated = uxSessionState.value.manualDifficulties.toMutableMap()
+                updated[insertedId] = difficulty
+                uxSessionState.value = uxSessionState.value.copy(manualDifficulties = updated)
+                aiRepository.saveSubjectDifficulties(scope, updated)
+            }
         }
     }
 
@@ -2761,12 +2900,21 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         val topics = topicsOverride ?: withContext(Dispatchers.IO) { dao.getAllTopicsOnce() }
         val prefs = prefsOverride ?: prefsStore.preferencesFlow.first()
 
+        val profiles = GuidanceEngine.computeSubjectDifficultyProfiles(
+            subjects = subjects,
+            chapters = chapters,
+            topics = topics,
+            manualDifficulties = uxSessionState.value.manualDifficulties,
+            revisionRecords = revisionSessionState.value.records,
+        )
         val offlineGuidance = GuidanceEngine.computeDailyGuidance(
             subjects = subjects,
             chapters = chapters,
             topics = topics,
             intensity = prefs.dailyIntensity,
             targetDays = prefs.targetDays,
+            difficultyProfiles = profiles,
+            preferredDailyMinutes = prefs.dailyStudyMinutes,
         )
         if (offlineGuidance.recommendations.isEmpty()) return null
 
@@ -3036,6 +3184,170 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
     fun clearRevisionAiGuide() {
         revisionGuideJob?.cancel()
         revisionSessionState.value = revisionSessionState.value.copy(aiGuide = AiTaskState.Idle)
+    }
+
+    // Universal Context-Aware AI Suggestion System
+    fun requestContextualAiSuggestions(
+        surface: AiSuggestionSurface,
+        scopeId: Long = -1L,
+        forceRefresh: Boolean = false,
+    ) {
+        val state = uiState.value
+        val scope = activeCacheScope(state.authUser)
+        val config = currentAiRuntimeConfig(state.preferences)
+        suggestionJobs[surface]?.cancel()
+
+        val loadingMap = uxSessionState.value.suggestionsBySurface.toMutableMap()
+        loadingMap[surface] = ScopedAiState(scopeId, AiTaskState.Loading)
+        uxSessionState.value = uxSessionState.value.copy(suggestionsBySurface = loadingMap)
+
+        suggestionJobs[surface] = viewModelScope.launch {
+            try {
+                val bundle = withContext(Dispatchers.IO) {
+                    ContextualAiSuggestionEngine.generateSuggestions(
+                        aiRepository = aiRepository,
+                        surface = surface,
+                        scopeId = scopeId,
+                        uidScope = scope,
+                        isAiOnlineEnabled = state.aiModeStatus.isAiActive,
+                        runtimeConfig = config,
+                        subjects = state.subjects,
+                        chapters = state.chapters,
+                        topics = state.topics,
+                        flashcards = state.flashcards,
+                        questions = state.practiceQuestions,
+                        revisionRecords = state.revisionRecords,
+                        difficultyProfiles = state.subjectDifficultyProfiles,
+                        todayRecommendations = state.dailyStudyGuidance.recommendations,
+                        dailyMinutes = state.preferences.dailyStudyMinutes ?: 120,
+                        forceRefresh = forceRefresh,
+                    )
+                }
+                refreshCacheCounter()
+                val updatedMap = uxSessionState.value.suggestionsBySurface.toMutableMap()
+                updatedMap[surface] = ScopedAiState(scopeId, AiTaskState.Success(bundle))
+                uxSessionState.value = uxSessionState.value.copy(suggestionsBySurface = updatedMap)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val errorMap = uxSessionState.value.suggestionsBySurface.toMutableMap()
+                errorMap[surface] = ScopedAiState(
+                    scopeId,
+                    AiTaskState.Error(e.message ?: "AI সাজেশন বিশ্লেষণ করা যায়নি।"),
+                )
+                uxSessionState.value = uxSessionState.value.copy(suggestionsBySurface = errorMap)
+            }
+        }
+    }
+
+    fun dismissContextualAiSuggestions(surface: AiSuggestionSurface) {
+        suggestionJobs[surface]?.cancel()
+        val updatedMap = uxSessionState.value.suggestionsBySurface.toMutableMap()
+        updatedMap.remove(surface)
+        uxSessionState.value = uxSessionState.value.copy(suggestionsBySurface = updatedMap)
+    }
+
+    fun applyContextualAiSuggestion(
+        surface: AiSuggestionSurface,
+        item: AiSuggestionItem,
+        onNavigateToChapter: ((Long) -> Unit)? = null,
+        onNavigateToRevisionQuiz: ((Long?, Long?) -> Unit)? = null,
+    ) {
+        // Mark item applied immediately for 1-tap visual feedback
+        val currentMap = uxSessionState.value.suggestionsBySurface.toMutableMap()
+        val existingScoped = currentMap[surface]
+        val currentSuccess = existingScoped?.state as? AiTaskState.Success<AiContextSuggestionBundle>
+        if (currentSuccess != null) {
+            val updatedItems = currentSuccess.data.items.map {
+                if (it.id == item.id) it.copy(isApplied = true) else it
+            }
+            currentMap[surface] = existingScoped.copy(
+                state = AiTaskState.Success(currentSuccess.data.copy(items = updatedItems))
+            )
+            uxSessionState.value = uxSessionState.value.copy(suggestionsBySurface = currentMap)
+        }
+
+        when (item.actionType) {
+            AiSuggestionActionType.ADD_SUBJECT -> {
+                addSubject(
+                    nameBn = item.subjectName.ifBlank { item.titleBn },
+                    paperLabel = item.subjectPaper,
+                    category = item.subjectCategory,
+                    codeLabel = item.subjectCode,
+                    difficulty = item.suggestedDifficulty,
+                )
+            }
+
+            AiSuggestionActionType.ADD_CHAPTER -> {
+                val targetSubjectId = item.targetSubjectId ?: return
+                addChapter(
+                    subjectId = targetSubjectId,
+                    chapterNumber = item.chapterNumber,
+                    titleBn = item.subjectName.ifBlank { item.titleBn },
+                    summaryBn = item.extraText,
+                )
+            }
+
+            AiSuggestionActionType.ADD_TO_TODAY_TARGET -> {
+                val targetChapterId = item.targetChapterId ?: return
+                appendManualExtraStudyItems(
+                    wholeChapterIds = setOf(targetChapterId),
+                    topicIdsByChapter = emptyMap(),
+                )
+            }
+
+            AiSuggestionActionType.APPEND_CHAPTER_NOTE -> {
+                val targetChapterId = item.targetChapterId ?: return
+                val addition = item.extraText.trim().ifBlank { item.reasonBn.trim() }
+                if (addition.isBlank()) return
+                viewModelScope.launch(Dispatchers.IO) {
+                    val ch = dao.getChapterById(targetChapterId) ?: return@launch
+                    val merged = if (ch.noteText.isBlank()) {
+                        addition
+                    } else {
+                        "${ch.noteText.trim()}\n\n$addition"
+                    }
+                    dao.updateChapter(
+                        ch.copy(
+                            noteText = merged,
+                            noteUpdatedAt = System.currentTimeMillis(),
+                        )
+                    )
+                }
+            }
+
+            AiSuggestionActionType.ADD_FLASHCARD -> {
+                val targetChapterId = item.targetChapterId ?: return
+                addFlashcard(
+                    chapterId = targetChapterId,
+                    frontText = item.subjectName.ifBlank { item.titleBn },
+                    backText = item.extraText.ifBlank { item.reasonBn },
+                )
+            }
+
+            AiSuggestionActionType.ADD_PRACTICE_QUESTION -> {
+                val targetChapterId = item.targetChapterId ?: return
+                addPracticeQuestion(
+                    chapterId = targetChapterId,
+                    questionType = item.questionType,
+                    promptText = item.subjectName.ifBlank { item.titleBn },
+                    optionA = item.optionA,
+                    optionB = item.optionB,
+                    optionC = item.optionC,
+                    optionD = item.optionD,
+                    correctAnswer = item.correctAnswer,
+                    explanationText = item.extraText,
+                )
+            }
+
+            AiSuggestionActionType.START_REVISION_CHAPTER -> {
+                item.targetChapterId?.let { chId -> onNavigateToChapter?.invoke(chId) }
+            }
+
+            AiSuggestionActionType.START_REVISION_QUIZ -> {
+                onNavigateToRevisionQuiz?.invoke(item.targetSubjectId, item.targetChapterId)
+            }
+        }
     }
 }
 

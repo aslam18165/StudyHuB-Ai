@@ -62,11 +62,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.GuidanceEngine
 import com.example.data.local.SyllabusTopicEntity
+import com.example.domain.AiSuggestionSurface
 import com.example.domain.AiTaskState
 import com.example.domain.ChapterWithDetails
 import com.example.domain.VerificationStatus
 import com.example.ui.StudyHubUiState
 import com.example.ui.StudyHubViewModel
+import com.example.ui.components.AiSuggestionButton
+import com.example.ui.components.AiSuggestionPreviewCard
 import com.example.ui.components.AuthErrorBanner
 import com.example.ui.components.BackNavigationButton
 import com.example.ui.components.ChapterPrioritySelectorRow
@@ -109,12 +112,16 @@ fun ChapterDetailsScreen(
     }
 
     var noteDraft by remember(chapterId) { mutableStateOf(details?.chapter?.noteText.orEmpty()) }
+    var lastSyncedNote by remember(chapterId) { mutableStateOf(details?.chapter?.noteText.orEmpty()) }
     var noteSavedBanner by remember { mutableStateOf(false) }
 
     LaunchedEffect(details?.chapter?.noteText) {
         val currentStored = details?.chapter?.noteText.orEmpty()
-        if (noteDraft.isEmpty() && currentStored.isNotEmpty()) {
-            noteDraft = currentStored
+        if (currentStored != lastSyncedNote) {
+            if (noteDraft == lastSyncedNote || noteDraft.isEmpty()) {
+                noteDraft = currentStored
+            }
+            lastSyncedNote = currentStored
         }
     }
 
@@ -401,10 +408,53 @@ fun ChapterDetailsScreen(
             }
 
             item {
-                SectionHeaderRow(
-                    icon = Icons.Filled.EditNote,
-                    title = "আমার অফলাইন নোট ও সারসংক্ষেপ",
-                )
+                val noteSugState = uiState.suggestionStateFor(AiSuggestionSurface.CHAPTER_NOTES, scopeId = chapterId)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionHeaderRow(
+                        icon = Icons.Filled.EditNote,
+                        title = "আমার অফলাইন নোট ও সারসংক্ষেপ",
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "অধ্যায়ের টপিক বিশ্লেষণ করে মূল পয়েন্ট যোগ করুন",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        AiSuggestionButton(
+                            label = "AI Suggestion",
+                            isLoading = noteSugState is AiTaskState.Loading,
+                            onClick = {
+                                viewModel.requestContextualAiSuggestions(
+                                    surface = AiSuggestionSurface.CHAPTER_NOTES,
+                                    scopeId = chapterId,
+                                )
+                            },
+                            testTag = "chapter_notes_ai_suggestion_button",
+                        )
+                    }
+                    AiSuggestionPreviewCard(
+                        state = noteSugState,
+                        onRefresh = {
+                            viewModel.requestContextualAiSuggestions(
+                                surface = AiSuggestionSurface.CHAPTER_NOTES,
+                                scopeId = chapterId,
+                                forceRefresh = true,
+                            )
+                        },
+                        onDismiss = {
+                            viewModel.dismissContextualAiSuggestions(AiSuggestionSurface.CHAPTER_NOTES)
+                        },
+                        onApplyItem = { item ->
+                            viewModel.applyContextualAiSuggestion(AiSuggestionSurface.CHAPTER_NOTES, item)
+                        },
+                        testTagPrefix = "chapter_notes",
+                    )
+                }
             }
 
             item {
@@ -450,6 +500,7 @@ fun ChapterDetailsScreen(
                             Button(
                                 enabled = isDirty,
                                 onClick = {
+                                    lastSyncedNote = noteDraft
                                     viewModel.saveChapterNote(chapterId, noteDraft)
                                     noteSavedBanner = true
                                 },

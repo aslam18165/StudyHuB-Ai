@@ -42,9 +42,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.local.GuidanceEngine
 import com.example.data.local.SubjectEntity
+import com.example.domain.AiSuggestionSurface
+import com.example.domain.AiTaskState
 import com.example.ui.StudyHubUiState
 import com.example.ui.StudyHubViewModel
 import com.example.ui.components.AddSubjectDialog
+import com.example.ui.components.AiSuggestionButton
+import com.example.ui.components.AiSuggestionPreviewCard
 import com.example.ui.components.BackNavigationButton
 import com.example.ui.components.ConfirmDestructiveDialog
 import com.example.ui.components.EmptyStateCard
@@ -52,6 +56,8 @@ import com.example.ui.components.InfoIconButton
 import com.example.ui.components.PaperBadge
 import com.example.ui.components.SelectableChoiceChip
 import com.example.ui.components.StudyInfoDialog
+import com.example.ui.components.SubjectDifficultyBadge
+import com.example.ui.components.SubjectDifficultySelectorRow
 import com.example.ui.components.studyCardBorder
 import com.example.ui.components.studyCardColors
 import com.example.ui.components.studyCardGlow
@@ -70,6 +76,7 @@ fun MySubjectsScreen(
     var showAddDialog by remember { mutableStateOf(false) }
     var subjectToDelete by remember { mutableStateOf<SubjectEntity?>(null) }
     var showInfoDialog by remember { mutableStateOf(false) }
+    val subjectsSugState = uiState.suggestionStateFor(AiSuggestionSurface.SUBJECTS)
 
     val filtered = remember(uiState.subjectsWithStats, selectedFilter, searchQuery) {
         val q = searchQuery.trim().lowercase()
@@ -139,14 +146,48 @@ fun MySubjectsScreen(
             }
 
             item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(MY_SUBJECT_FILTERS) { filter ->
-                        SelectableChoiceChip(
-                            label = filter,
-                            selected = selectedFilter == filter,
-                            onClick = { selectedFilter = filter },
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(MY_SUBJECT_FILTERS) { filter ->
+                            SelectableChoiceChip(
+                                label = filter,
+                                selected = selectedFilter == filter,
+                                onClick = { selectedFilter = filter },
+                            )
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "সহজ/কঠিন সেট করুন বা নতুন বিষয় খুঁজুন",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        AiSuggestionButton(
+                            label = "AI Suggestion",
+                            isLoading = subjectsSugState is AiTaskState.Loading,
+                            onClick = { viewModel.requestContextualAiSuggestions(AiSuggestionSurface.SUBJECTS) },
+                            testTag = "my_subjects_ai_suggestion_button",
                         )
                     }
+                    AiSuggestionPreviewCard(
+                        state = subjectsSugState,
+                        onRefresh = {
+                            viewModel.requestContextualAiSuggestions(
+                                surface = AiSuggestionSurface.SUBJECTS,
+                                forceRefresh = true,
+                            )
+                        },
+                        onDismiss = { viewModel.dismissContextualAiSuggestions(AiSuggestionSurface.SUBJECTS) },
+                        onApplyItem = { item ->
+                            viewModel.applyContextualAiSuggestion(AiSuggestionSurface.SUBJECTS, item)
+                        },
+                        testTagPrefix = "my_subjects",
+                    )
                 }
             }
 
@@ -170,44 +211,62 @@ fun MySubjectsScreen(
                             .fillMaxWidth()
                             .studyCardGlow(16.dp),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(14.dp),
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    PaperBadge(label = sub.paperLabel)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        PaperBadge(label = sub.paperLabel)
+                                        Text(
+                                            text = "কোড: ${sub.codeLabel}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        SubjectDifficultyBadge(
+                                            difficulty = stat.effectiveDifficulty,
+                                            autoAdjusted = stat.isDifficultyAutoAdjusted,
+                                        )
+                                    }
                                     Text(
-                                        text = "কোড: ${sub.codeLabel}",
-                                        style = MaterialTheme.typography.labelSmall,
+                                        text = sub.nameBn,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    )
+                                    Text(
+                                        text = "অধ্যায় ${GuidanceEngine.toBanglaDigits(stat.totalChapters)}টি • সম্পন্ন ${GuidanceEngine.toBanglaDigits(stat.progressPercent)}%",
+                                        style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                Text(
-                                    text = sub.nameBn,
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                )
-                                Text(
-                                    text = "অধ্যায় ${GuidanceEngine.toBanglaDigits(stat.totalChapters)}টি • সম্পন্ন ${GuidanceEngine.toBanglaDigits(stat.progressPercent)}%",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                IconButton(
+                                    onClick = { subjectToDelete = sub },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("delete_subject_${sub.id}"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.DeleteOutline,
+                                        contentDescription = "বিষয় মুছুন",
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
+                                }
                             }
-                            IconButton(
-                                onClick = { subjectToDelete = sub },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("delete_subject_${sub.id}"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.DeleteOutline,
-                                    contentDescription = "বিষয় মুছুন",
-                                    tint = MaterialTheme.colorScheme.error,
-                                )
-                            }
+                            SubjectDifficultySelectorRow(
+                                manualDifficulty = stat.manualDifficulty,
+                                effectiveDifficulty = stat.effectiveDifficulty,
+                                autoReasonBn = stat.difficultyAutoNoteBn,
+                                onSelectDifficulty = { diff ->
+                                    viewModel.setSubjectDifficulty(sub.id, diff)
+                                },
+                                subjectId = sub.id,
+                            )
                         }
                     }
                 }
@@ -221,6 +280,17 @@ fun MySubjectsScreen(
         onConfirm = { name, paper, cat, code ->
             viewModel.addSubject(name, paper, cat, code)
             showAddDialog = false
+        },
+        onConfirmWithDifficulty = { name, paper, cat, code, diff ->
+            viewModel.addSubject(name, paper, cat, code, diff)
+            showAddDialog = false
+        },
+        aiSuggestionState = subjectsSugState,
+        onRequestAiSuggestions = {
+            viewModel.requestContextualAiSuggestions(AiSuggestionSurface.SUBJECTS)
+        },
+        onApplyAiSuggestion = { item ->
+            viewModel.applyContextualAiSuggestion(AiSuggestionSurface.SUBJECTS, item)
         },
     )
 

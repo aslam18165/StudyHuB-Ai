@@ -1,7 +1,11 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -9,6 +13,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -90,6 +95,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -412,6 +418,14 @@ fun LabeledProgressBar(
     modifier: Modifier = Modifier,
 ) {
     val clamped = progress.coerceIn(0f, 1f)
+    val animatedProgress by animateFloatAsState(
+        targetValue = clamped,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "labeled_progress",
+    )
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -435,7 +449,7 @@ fun LabeledProgressBar(
         }
         Spacer(Modifier.height(6.dp))
         LinearProgressIndicator(
-            progress = { clamped },
+            progress = { animatedProgress },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(8.dp)
@@ -597,6 +611,14 @@ fun SubjectProgressRingCard(
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
     val primaryColor = MaterialTheme.colorScheme.primary
     val clamped = item.progressFraction.coerceIn(0f, 1f)
+    val animatedRingProgress by animateFloatAsState(
+        targetValue = clamped,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "ring_progress_${item.subject.id}",
+    )
 
     Card(
         onClick = onClick,
@@ -627,11 +649,11 @@ fun SubjectProgressRingCard(
                         useCenter = false,
                         style = Stroke(width = strokePx, cap = StrokeCap.Round),
                     )
-                    if (clamped > 0f) {
+                    if (animatedRingProgress > 0f) {
                         drawArc(
                             color = primaryColor,
                             startAngle = -90f,
-                            sweepAngle = 360f * clamped,
+                            sweepAngle = 360f * animatedRingProgress,
                             useCenter = false,
                             style = Stroke(width = strokePx, cap = StrokeCap.Round),
                         )
@@ -736,18 +758,29 @@ fun WeeklyStreakStripCard(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         )
                     }
+                    val streakChevronRotation by animateFloatAsState(
+                        targetValue = if (expanded) 180f else 0f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow,
+                        ),
+                        label = "streak_chevron",
+                    )
                     Icon(
-                        imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        imageVector = Icons.Filled.ExpandMore,
                         contentDescription = if (expanded) "সংক্ষিপ্ত করুন" else "বিস্তারিত দেখুন",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.graphicsLayer { rotationZ = streakChevronRotation },
                     )
                 }
             }
 
             AnimatedVisibility(
                 visible = expanded,
-                enter = fadeIn(tween(200)) + expandVertically(tween(220)),
-                exit = fadeOut(tween(150)) + shrinkVertically(tween(200)),
+                enter = fadeIn(tween(180)) + expandVertically(
+                    spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                ),
+                exit = fadeOut(tween(140)) + shrinkVertically(tween(180)),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (streak.weekDays.isNotEmpty()) {
@@ -931,15 +964,24 @@ fun SectionHeaderRow(
                 }
             }
             if (isExpanded != null && onToggleExpand != null) {
+                val sectionChevronRotation by animateFloatAsState(
+                    targetValue = if (isExpanded) 180f else 0f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
+                    ),
+                    label = "section_chevron",
+                )
                 IconButton(
                     onClick = onToggleExpand,
                     modifier = (if (expandTestTag != null) Modifier.testTag(expandTestTag) else Modifier)
                         .minimumInteractiveComponentSize(),
                 ) {
                     Icon(
-                        imageVector = if (isExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        imageVector = Icons.Filled.ExpandMore,
                         contentDescription = if (isExpanded) "সংক্ষিপ্ত করুন" else "বিস্তারিত দেখুন",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.graphicsLayer { rotationZ = sectionChevronRotation },
                     )
                 }
             }
@@ -1041,8 +1083,16 @@ fun SubjectAnalyticsCard(
                                     color = barColor,
                                 )
                             }
+                            val animatedFraction by animateFloatAsState(
+                                targetValue = stat.progressFraction.coerceIn(0f, 1f),
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow,
+                                ),
+                                label = "analytics_bar_${stat.subject.id}",
+                            )
                             LinearProgressIndicator(
-                                progress = { stat.progressFraction.coerceIn(0f, 1f) },
+                                progress = { animatedFraction },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(9.dp)
@@ -1125,13 +1175,12 @@ fun FloatingCapsuleNavigationBar(
             shape = RoundedCornerShape(28.dp),
             color = studyCardContainerColor(MaterialTheme.colorScheme.surface),
             contentColor = MaterialTheme.colorScheme.onSurface,
-            tonalElevation = 8.dp,
-            shadowElevation = 12.dp,
+            tonalElevation = 3.dp,
+            shadowElevation = 4.dp,
             border = studyCardBorder(),
             modifier = Modifier
                 .widthIn(max = 520.dp)
                 .fillMaxWidth()
-                .studyCardGlow(28.dp)
                 .testTag("floating_capsule_nav_bar"),
         ) {
             Row(
@@ -1158,6 +1207,14 @@ fun FloatingCapsuleNavigationBar(
                     }
                     val bg by animateColorAsState(targetValue = targetBg, animationSpec = tween(180), label = "nav_bg_${item.tab.name}")
                     val fg by animateColorAsState(targetValue = targetFg, animationSpec = tween(180), label = "nav_fg_${item.tab.name}")
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (selected) 1.10f else 1.0f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium,
+                        ),
+                        label = "nav_scale_${item.tab.name}",
+                    )
 
                     val iconVector = if (isMenuItem) {
                         if (isMenuOpen) Icons.Filled.Close else Icons.Filled.Menu
@@ -1192,12 +1249,37 @@ fun FloatingCapsuleNavigationBar(
                                 .padding(vertical = 7.dp, horizontal = 4.dp)
                                 .testTag(item.testTag),
                         ) {
-                            Icon(
-                                imageVector = iconVector,
-                                contentDescription = item.labelBn,
-                                tint = fg,
-                                modifier = Modifier.size(20.dp),
-                            )
+                            if (isMenuItem) {
+                                AnimatedContent(
+                                    targetState = isMenuOpen,
+                                    transitionSpec = { fadeIn(tween(140)) togetherWith fadeOut(tween(100)) },
+                                    label = "menu_icon_toggle",
+                                ) { open ->
+                                    Icon(
+                                        imageVector = if (open) Icons.Filled.Close else Icons.Filled.Menu,
+                                        contentDescription = item.labelBn,
+                                        tint = fg,
+                                        modifier = Modifier
+                                            .size(20.dp)
+                                            .graphicsLayer {
+                                                scaleX = iconScale
+                                                scaleY = iconScale
+                                            },
+                                    )
+                                }
+                            } else {
+                                Icon(
+                                    imageVector = iconVector,
+                                    contentDescription = item.labelBn,
+                                    tint = fg,
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .graphicsLayer {
+                                            scaleX = iconScale
+                                            scaleY = iconScale
+                                        },
+                                )
+                            }
                             Text(
                                 text = item.labelBn,
                                 style = MaterialTheme.typography.labelSmall.copy(
@@ -1281,16 +1363,19 @@ fun RightFloatingMenuBar(
 
         AnimatedVisibility(
             visible = visible,
-            enter = fadeIn(tween(170)) + scaleIn(
-                initialScale = 0.88f,
+            enter = fadeIn(tween(150)) + scaleIn(
+                initialScale = 0.90f,
                 transformOrigin = TransformOrigin(1f, 1f),
-                animationSpec = tween(190),
-            ) + expandVertically(expandFrom = Alignment.Bottom, animationSpec = tween(190)),
-            exit = fadeOut(tween(130)) + scaleOut(
-                targetScale = 0.9f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            ),
+            exit = fadeOut(tween(120)) + scaleOut(
+                targetScale = 0.93f,
                 transformOrigin = TransformOrigin(1f, 1f),
-                animationSpec = tween(140),
-            ) + shrinkVertically(shrinkTowards = Alignment.Bottom, animationSpec = tween(140)),
+                animationSpec = tween(130),
+            ),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
@@ -1300,12 +1385,11 @@ fun RightFloatingMenuBar(
                 shape = RoundedCornerShape(22.dp),
                 color = studyCardContainerColor(MaterialTheme.colorScheme.surface),
                 contentColor = MaterialTheme.colorScheme.onSurface,
-                tonalElevation = 10.dp,
-                shadowElevation = 16.dp,
+                tonalElevation = 4.dp,
+                shadowElevation = 6.dp,
                 border = studyCardBorder(),
                 modifier = Modifier
                     .widthIn(min = 204.dp, max = 236.dp)
-                    .studyCardGlow(22.dp)
                     .testTag("right_floating_menu_bar"),
             ) {
                 Column(

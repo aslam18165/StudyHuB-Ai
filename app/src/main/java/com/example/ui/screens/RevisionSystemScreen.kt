@@ -1,6 +1,11 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -81,6 +86,7 @@ import com.example.data.local.SubjectEntity
 import com.example.domain.AiEngineMode
 import com.example.domain.AiModeStatus
 import com.example.domain.AiModelSelection
+import com.example.domain.AiSuggestionSurface
 import com.example.domain.AiTaskState
 import com.example.domain.ChapterRevisionRecord
 import com.example.domain.RevisionAiGuideResult
@@ -88,6 +94,8 @@ import com.example.domain.RevisionConfidence
 import com.example.domain.RevisionScopeMode
 import com.example.ui.StudyHubUiState
 import com.example.ui.StudyHubViewModel
+import com.example.ui.components.AiSuggestionButton
+import com.example.ui.components.AiSuggestionPreviewCard
 import com.example.ui.components.ChapterPriorityBadge
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.InfoIconButton
@@ -155,6 +163,9 @@ fun RevisionSystemScreen(
                 .thenBy { it.orderIndex }
                 .thenBy { it.chapterNumber }
         )
+    }
+    val chaptersBySubject = remember(orderedChapters) {
+        orderedChapters.groupBy { it.subjectId }
     }
 
     val subjectFilteredChapters = remember(orderedChapters, selectedSubjectId) {
@@ -315,8 +326,17 @@ fun RevisionSystemScreen(
                         }
                     }
 
+                    val animatedRevisedFraction by animateFloatAsState(
+                        targetValue = revisedFraction.coerceIn(0f, 1f),
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow,
+                        ),
+                        label = "revision_coverage_progress",
+                    )
+
                     LinearProgressIndicator(
-                        progress = { revisedFraction.coerceIn(0f, 1f) },
+                        progress = { animatedRevisedFraction },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(8.dp)
@@ -379,6 +399,24 @@ fun RevisionSystemScreen(
                         } else {
                             Icons.AutoMirrored.Filled.MenuBook
                         }
+                        val pillBg by animateColorAsState(
+                            targetValue = if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.surface.copy(alpha = 0f)
+                            },
+                            animationSpec = tween(180),
+                            label = "rev_mode_bg_${mode.name}",
+                        )
+                        val pillFg by animateColorAsState(
+                            targetValue = if (selected) {
+                                MaterialTheme.colorScheme.onPrimary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            animationSpec = tween(180),
+                            label = "rev_mode_fg_${mode.name}",
+                        )
                         Surface(
                             onClick = {
                                 if (scopeMode != mode) {
@@ -387,11 +425,7 @@ fun RevisionSystemScreen(
                                 }
                             },
                             shape = RoundedCornerShape(12.dp),
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.surface.copy(alpha = 0f)
-                            },
+                            color = pillBg,
                             modifier = Modifier
                                 .weight(1f)
                                 .minimumInteractiveComponentSize()
@@ -405,11 +439,7 @@ fun RevisionSystemScreen(
                                 Icon(
                                     imageVector = icon,
                                     contentDescription = null,
-                                    tint = if (selected) {
-                                        MaterialTheme.colorScheme.onPrimary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
+                                    tint = pillFg,
                                     modifier = Modifier.size(16.dp),
                                 )
                                 Spacer(Modifier.width(6.dp))
@@ -418,11 +448,7 @@ fun RevisionSystemScreen(
                                     style = MaterialTheme.typography.labelLarge.copy(
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     ),
-                                    color = if (selected) {
-                                        MaterialTheme.colorScheme.onPrimary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
+                                    color = pillFg,
                                     maxLines = 1,
                                 )
                             }
@@ -458,6 +484,57 @@ fun RevisionSystemScreen(
                         )
                     }
                 }
+            }
+        }
+
+        // Contextual AI Suggestion Bar for Revision
+        item(key = "revision_contextual_ai_suggestion") {
+            val revScopeId = selectedSubjectId ?: -1L
+            val revSugState = uiState.suggestionStateFor(AiSuggestionSurface.REVISION, scopeId = revScopeId)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "দুর্বল অধ্যায় ও প্রশ্ন অনুযায়ী তাৎক্ষণিক পরামর্শ",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    AiSuggestionButton(
+                        label = "AI Suggestion",
+                        isLoading = revSugState is AiTaskState.Loading,
+                        onClick = {
+                            viewModel.requestContextualAiSuggestions(
+                                surface = AiSuggestionSurface.REVISION,
+                                scopeId = revScopeId,
+                            )
+                        },
+                        testTag = "revision_ai_suggestion_button",
+                    )
+                }
+                AiSuggestionPreviewCard(
+                    state = revSugState,
+                    onRefresh = {
+                        viewModel.requestContextualAiSuggestions(
+                            surface = AiSuggestionSurface.REVISION,
+                            scopeId = revScopeId,
+                            forceRefresh = true,
+                        )
+                    },
+                    onDismiss = { viewModel.dismissContextualAiSuggestions(AiSuggestionSurface.REVISION) },
+                    onApplyItem = { item ->
+                        viewModel.applyContextualAiSuggestion(
+                            surface = AiSuggestionSurface.REVISION,
+                            item = item,
+                            onNavigateToChapter = onOpenChapter,
+                            onNavigateToRevisionQuiz = onOpenRevisionQuiz,
+                        )
+                    },
+                    testTagPrefix = "revision",
+                )
             }
         }
 
@@ -538,7 +615,11 @@ fun RevisionSystemScreen(
                     )
                 }
             } else {
-                items(displayedChapters, key = { "rev_ch_${it.id}" }) { chapter ->
+                items(
+                    items = displayedChapters,
+                    key = { "rev_ch_${it.id}" },
+                    contentType = { "revision_chapter_card" },
+                ) { chapter ->
                     val subject = subjectsById[chapter.subjectId]
                     val record = uiState.revisionRecords[chapter.id]
                     val chTopics = topicsByChapter[chapter.id].orEmpty()
@@ -597,8 +678,12 @@ fun RevisionSystemScreen(
                     )
                 }
             } else {
-                items(displayedSubjects, key = { "rev_book_${it.id}" }) { subject ->
-                    val bookChapters = orderedChapters.filter { it.subjectId == subject.id }
+                items(
+                    items = displayedSubjects,
+                    key = { "rev_book_${it.id}" },
+                    contentType = { "revision_book_card" },
+                ) { subject ->
+                    val bookChapters = chaptersBySubject[subject.id].orEmpty()
                     val revisedCount = bookChapters.count { (uiState.revisionRecords[it.id]?.revisionCount ?: 0) > 0 }
                     val weakCount = bookChapters.count {
                         uiState.revisionRecords[it.id]?.confidence == RevisionConfidence.NEEDS_WORK

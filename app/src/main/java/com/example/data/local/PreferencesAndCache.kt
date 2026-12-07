@@ -1,6 +1,7 @@
 package com.example.data.local
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -28,6 +29,7 @@ private val Context.studyPrefsDataStore: DataStore<Preferences> by preferencesDa
     name = "studyhub_preferences"
 )
 
+@Immutable
 data class StudyPreferencesData(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val materialThemeStyle: MaterialThemeStyle = MaterialThemeStyle.MATERIAL_YOU,

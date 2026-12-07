@@ -2,15 +2,20 @@ package com.example.data.local
 
 import com.example.domain.AiDailyTargetPlan
 import com.example.domain.AiPlannedChapterItem
+import com.example.domain.BookStudyAllocation
 import com.example.domain.ChapterPriority
+import com.example.domain.ChapterRevisionRecord
 import com.example.domain.DailyIntensity
 import com.example.domain.DailyRecommendationItem
 import com.example.domain.DailyStudyGuidance
 import com.example.domain.DailyTargetTopicItem
 import com.example.domain.FocusProblemItem
 import com.example.domain.FocusProblemType
+import com.example.domain.RevisionConfidence
 import com.example.domain.StreakDayUi
 import com.example.domain.StudyStreakSummary
+import com.example.domain.SubjectDifficulty
+import com.example.domain.SubjectDifficultyProfile
 import com.example.domain.VerificationStatus
 import java.time.DayOfWeek
 import java.time.Instant
@@ -20,6 +25,7 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 object GuidanceEngine {
     private val DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
@@ -69,6 +75,188 @@ object GuidanceEngine {
         DayOfWeek.SATURDAY -> "শনি"
     }
 
+    fun defaultDifficultyForSubject(subject: SubjectEntity): SubjectDifficulty {
+        val name = subject.nameBn.lowercase()
+        return when {
+            "হিসাব" in name || "ফিন্যান্স" in name || "অর্থনীতি" in name || "পরিসংখ্যান" in name -> SubjectDifficulty.HARD
+            "বাংলা" in name -> SubjectDifficulty.EASY
+            else -> SubjectDifficulty.MEDIUM
+        }
+    }
+
+    fun computeSubjectDifficultyProfiles(
+        subjects: List<SubjectEntity>,
+        chapters: List<ChapterEntity>,
+        topics: List<SyllabusTopicEntity>,
+        manualDifficulties: Map<Long, SubjectDifficulty> = emptyMap(),
+        revisionRecords: Map<Long, ChapterRevisionRecord> = emptyMap(),
+        flashcards: List<FlashcardEntity> = emptyList(),
+        practiceQuestions: List<PracticeQuestionEntity> = emptyList(),
+    ): Map<Long, SubjectDifficultyProfile> {
+        val chaptersBySubject = chapters.groupBy { it.subjectId }
+        val topicsByChapter = topics.groupBy { it.chapterId }
+        val flashcardsByChapter = flashcards.groupBy { it.chapterId }
+        val questionsByChapter = practiceQuestions.groupBy { it.chapterId }
+
+        return subjects.associate { subject ->
+            val subChapters = chaptersBySubject[subject.id].orEmpty()
+            val subTopics = subChapters.flatMap { topicsByChapter[it.id].orEmpty() }
+            val completionFraction = when {
+                subTopics.isNotEmpty() -> subTopics.count { it.isCompleted }.toFloat() / subTopics.size.toFloat()
+                subChapters.isNotEmpty() -> subChapters.count { it.isCompleted }.toFloat() / subChapters.size.toFloat()
+                else -> 0f
+            }
+
+            val manual = manualDifficulties[subject.id] ?: defaultDifficultyForSubject(subject)
+            val weakRevisionChapters = subChapters.count {
+                revisionRecords[it.id]?.confidence == RevisionConfidence.NEEDS_WORK
+            }
+            val weakPracticeItems = subChapters.sumOf { ch ->
+                flashcardsByChapter[ch.id].orEmpty().count { it.masteryLevel < 2 } +
+                    questionsByChapter[ch.id].orEmpty().count { it.needsRevision }
+            }
+            val boardFocusPending = subChapters.count {
+                !it.isCompleted && it.priorityLevel == ChapterPriority.BOARD_FOCUS
+            }
+
+            var weight = manual.baseWeight
+            val reasons = mutableListOf<String>()
+
+            if (weakRevisionChapters > 0) {
+                weight += 0.14f * min(weakRevisionChapters, 2)
+                reasons.add("দুর্বল রিভিশন (${toBanglaDigits(weakRevisionChapters)} অধ্যায়)")
+            } else if (weakPracticeItems >= 3) {
+                weight += 0.14f
+                reasons.add("অনুশীলন ও ফ্ল্যাশকার্ড চর্চা বাকি")
+            }
+
+            if (subChapters.isNotEmpty() && completionFraction < 0.35f && boardFocusPending > 0) {
+                weight += 0.12f
+                reasons.add("বোর্ড ফোকাস ও কম অগ্রগতি")
+            }
+
+            if (subChapters.isNotEmpty() && completionFraction >= 0.85f && weakRevisionChapters == 0) {
+                weight -= 0.20f
+                reasons.add("৮৫%+ সম্পন্ন হওয়ায় চাপ কমেছে")
+            }
+
+            val clampedWeight = weight.coerceIn(0.60f, 1.65f)
+            val effective = when {
+                clampedWeight >= 1.22f -> SubjectDifficulty.HARD
+                clampedWeight <= 0.84f -> SubjectDifficulty.EASY
+                else -> SubjectDifficulty.MEDIUM
+            }
+            val autoAdjusted = effective != manual || reasons.isNotEmpty()
+            val reasonText = if (reasons.isEmpty()) {
+                "নির্ধারিত: ${manual.labelBn}"
+            } else {
+                "নির্ধারিত ${manual.labelBn} • ${reasons.joinToString(", ")}"
+            }
+
+            subject.id to SubjectDifficultyProfile(
+                subjectId = subject.id,
+                manualDifficulty = manual,
+                effectiveDifficulty = effective,
+                effectiveWeight = clampedWeight,
+                autoAdjusted = autoAdjusted,
+                autoReasonBn = reasonText,
+            )
+        }
+    }
+
+    private fun applyTimeAllocationsToRecommendations(
+        recommendations: List<DailyRecommendationItem>,
+        totalMinutes: Int,
+        difficultyProfiles: Map<Long, SubjectDifficultyProfile>,
+        preserveExistingWhenMatched: Boolean,
+    ): Pair<List<DailyRecommendationItem>, List<BookStudyAllocation>> {
+        if (recommendations.isEmpty()) return recommendations to emptyList()
+        val safeTotal = totalMinutes.coerceIn(30, 480)
+        val existingSum = recommendations.sumOf { it.allocatedMinutes ?: 0 }
+        val keepAiMinutes = preserveExistingWhenMatched &&
+            recommendations.all { (it.allocatedMinutes ?: 0) > 0 } &&
+            kotlin.math.abs(existingSum - safeTotal) <= 10
+
+        val weightedRecommendations = if (keepAiMinutes) {
+            recommendations.map { rec ->
+                val profile = difficultyProfiles[rec.subjectId]
+                rec.copy(
+                    subjectDifficulty = profile?.effectiveDifficulty ?: rec.subjectDifficulty,
+                    isDifficultyAutoAdjusted = profile?.autoAdjusted ?: false,
+                )
+            }
+        } else {
+            val weights = recommendations.map { rec ->
+                val profile = difficultyProfiles[rec.subjectId]
+                val diffWeight = profile?.effectiveWeight ?: SubjectDifficulty.MEDIUM.baseWeight
+                val priorityMultiplier = when (rec.priorityLevel) {
+                    ChapterPriority.BOARD_FOCUS -> 1.15f
+                    ChapterPriority.IMPORTANT -> 1.07f
+                    ChapterPriority.NORMAL -> 1.0f
+                }
+                val completionMultiplier = if (rec.isTodayTargetCompleted) 0.70f else 1.0f
+                max(0.4f, diffWeight * priorityMultiplier * completionMultiplier)
+            }
+            val minPerItem = if (recommendations.size * 15 <= safeTotal) 15 else max(5, safeTotal / recommendations.size)
+            val basePool = minPerItem * recommendations.size
+            val distributable = (safeTotal - basePool).coerceAtLeast(0)
+            val weightSum = weights.sum().coerceAtLeast(0.01f)
+
+            val assigned = MutableList(recommendations.size) { idx ->
+                val extra = (distributable * (weights[idx] / weightSum)).roundToInt()
+                minPerItem + extra
+            }
+            var diff = safeTotal - assigned.sum()
+            if (diff != 0) {
+                val sortedIndices = weights.indices.sortedByDescending { weights[it] }
+                var pointer = 0
+                while (diff != 0 && pointer < sortedIndices.size * 4) {
+                    val idx = sortedIndices[pointer % sortedIndices.size]
+                    if (diff > 0) {
+                        assigned[idx] += 1
+                        diff -= 1
+                    } else if (assigned[idx] > 5) {
+                        assigned[idx] -= 1
+                        diff += 1
+                    }
+                    pointer++
+                }
+            }
+
+            recommendations.mapIndexed { idx, rec ->
+                val profile = difficultyProfiles[rec.subjectId]
+                rec.copy(
+                    allocatedMinutes = assigned[idx],
+                    subjectDifficulty = profile?.effectiveDifficulty ?: rec.subjectDifficulty,
+                    isDifficultyAutoAdjusted = profile?.autoAdjusted ?: false,
+                )
+            }
+        }
+
+        val bookBreakdown = weightedRecommendations
+            .groupBy { it.subjectId }
+            .values
+            .map { group ->
+                val first = group.first()
+                val profile = difficultyProfiles[first.subjectId]
+                val totalBookMinutes = group.sumOf { it.allocatedMinutes ?: 0 }
+                BookStudyAllocation(
+                    subjectId = first.subjectId,
+                    subjectNameBn = first.subjectNameBn,
+                    paperLabel = first.paperLabel,
+                    allocatedMinutes = totalBookMinutes,
+                    manualDifficulty = profile?.manualDifficulty ?: first.subjectDifficulty,
+                    effectiveDifficulty = profile?.effectiveDifficulty ?: first.subjectDifficulty,
+                    autoAdjusted = profile?.autoAdjusted ?: false,
+                    autoNoteBn = profile?.autoReasonBn.orEmpty(),
+                    chapterCount = group.size,
+                )
+            }
+            .sortedByDescending { it.allocatedMinutes }
+
+        return weightedRecommendations to bookBreakdown
+    }
+
     fun computeDailyGuidance(
         subjects: List<SubjectEntity>,
         chapters: List<ChapterEntity>,
@@ -77,6 +265,8 @@ object GuidanceEngine {
         targetDays: Int? = null,
         excludedChapterIds: Set<Long> = emptySet(),
         excludedTopicIds: Set<Long> = emptySet(),
+        difficultyProfiles: Map<Long, SubjectDifficultyProfile> = emptyMap(),
+        preferredDailyMinutes: Int? = null,
     ): DailyStudyGuidance {
         if (subjects.isEmpty() || chapters.isEmpty()) {
             return DailyStudyGuidance(
@@ -293,6 +483,18 @@ object GuidanceEngine {
             "বড় HSC সিলেবাস অনুযায়ী আজ ${toBanglaDigits(picked.size)}টি অধ্যায়ের নির্বাচিত টপিকগুলোতে গভীর মনোযোগ দিন।"
         }
 
+        val totalBudgetMinutes = preferredDailyMinutes ?: when (intensity) {
+            DailyIntensity.LIGHT -> 90
+            DailyIntensity.BALANCED -> 120
+            DailyIntensity.INTENSIVE -> 180
+        }
+        val (timedRecommendations, bookAllocations) = applyTimeAllocationsToRecommendations(
+            recommendations = recommendations,
+            totalMinutes = totalBudgetMinutes,
+            difficultyProfiles = difficultyProfiles,
+            preserveExistingWhenMatched = false,
+        )
+
         return DailyStudyGuidance(
             intensity = intensity,
             targetDays = targetDays,
@@ -301,10 +503,12 @@ object GuidanceEngine {
             dailyPaceNoteBn = paceNote,
             recommendedChapterCount = picked.size,
             recommendedTopicCount = topicTargetCount,
-            recommendations = recommendations,
+            recommendations = timedRecommendations,
             isAllCompleted = false,
-            isTodayTargetCompleted = recommendations.isNotEmpty() && recommendations.all { it.isTodayTargetCompleted },
-            completedTodayCount = recommendations.count { it.isTodayTargetCompleted },
+            plannedMinutes = totalBudgetMinutes,
+            isTodayTargetCompleted = timedRecommendations.isNotEmpty() && timedRecommendations.all { it.isTodayTargetCompleted },
+            completedTodayCount = timedRecommendations.count { it.isTodayTargetCompleted },
+            bookTimeAllocations = bookAllocations,
         )
     }
 
@@ -346,6 +550,7 @@ object GuidanceEngine {
         intensity: DailyIntensity,
         targetDays: Int? = null,
         preferredDailyMinutes: Int? = null,
+        difficultyProfiles: Map<Long, SubjectDifficultyProfile> = emptyMap(),
     ): DailyStudyGuidance? {
         val subjectsById = subjects.associateBy { it.id }
         val chaptersById = chapters.associateBy { it.id }
@@ -427,20 +632,29 @@ object GuidanceEngine {
             plan.summaryBn
         }
 
+        val resolvedBudgetMinutes = preferredDailyMinutes ?: plan.dailyMinutes
+        val (timedLocked, bookAllocations) = applyTimeAllocationsToRecommendations(
+            recommendations = lockedRecommendations,
+            totalMinutes = resolvedBudgetMinutes,
+            difficultyProfiles = difficultyProfiles,
+            preserveExistingWhenMatched = plan.isAiPlanned,
+        )
+
         return DailyStudyGuidance(
             intensity = intensity,
             targetDays = targetDays,
             headlineBn = resolvedHeadline,
             summaryBn = resolvedSummary,
             dailyPaceNoteBn = plan.paceNoteBn,
-            recommendedChapterCount = lockedRecommendations.size,
-            recommendedTopicCount = lockedRecommendations.sumOf { it.targetTopics.size },
-            recommendations = lockedRecommendations,
+            recommendedChapterCount = timedLocked.size,
+            recommendedTopicCount = timedLocked.sumOf { it.targetTopics.size },
+            recommendations = timedLocked,
             isAllCompleted = chapters.isNotEmpty() && chapters.all { it.isCompleted },
             isAiPlanned = plan.isAiPlanned,
-            plannedMinutes = if (plan.isAiPlanned) plan.dailyMinutes else preferredDailyMinutes,
+            plannedMinutes = resolvedBudgetMinutes,
             isTodayTargetCompleted = todayDone,
             completedTodayCount = doneCount,
+            bookTimeAllocations = bookAllocations,
         )
     }
 

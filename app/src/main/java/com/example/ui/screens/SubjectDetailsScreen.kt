@@ -75,10 +75,15 @@ import androidx.compose.ui.unit.dp
 import com.example.data.local.ChapterEntity
 import com.example.data.local.GuidanceEngine
 import com.example.data.local.SubjectEntity
+import com.example.domain.AiContextSuggestionBundle
+import com.example.domain.AiSuggestionItem
+import com.example.domain.AiSuggestionSurface
 import com.example.domain.AiTaskState
 import com.example.domain.ChapterPriority
 import com.example.ui.StudyHubUiState
 import com.example.ui.StudyHubViewModel
+import com.example.ui.components.AiSuggestionButton
+import com.example.ui.components.AiSuggestionPreviewCard
 import com.example.ui.components.BackNavigationButton
 import com.example.ui.components.ChapterPriorityBadge
 import com.example.ui.components.ConfirmDestructiveDialog
@@ -88,6 +93,7 @@ import com.example.ui.components.LabeledProgressBar
 import com.example.ui.components.PaperBadge
 import com.example.ui.components.SelectableChoiceChip
 import com.example.ui.components.StudyInfoDialog
+import com.example.ui.components.SubjectDifficultySelectorRow
 import com.example.ui.components.VerificationBadge
 import com.example.ui.components.studyCardBorder
 import com.example.ui.components.studyCardColors
@@ -133,6 +139,7 @@ fun SubjectDetailsScreen(
     var showAddChapterSheet by remember { mutableStateOf(false) }
     var chapterToDelete by remember { mutableStateOf<ChapterEntity?>(null) }
     var showInfoDialog by remember { mutableStateOf(false) }
+    val chaptersCtxSugState = uiState.suggestionStateFor(AiSuggestionSurface.CHAPTERS, scopeId = subjectId)
 
     val filteredChapters = remember(chapters, searchQuery, priorityFilter) {
         val query = searchQuery.trim().lowercase()
@@ -249,6 +256,16 @@ fun SubjectDetailsScreen(
                                 label = "অধ্যায় সম্পন্ন ${GuidanceEngine.toBanglaDigits(stat?.completedChapters ?: 0)}/${GuidanceEngine.toBanglaDigits(stat?.totalChapters ?: chapters.size)}",
                             )
 
+                            SubjectDifficultySelectorRow(
+                                manualDifficulty = stat?.manualDifficulty ?: GuidanceEngine.defaultDifficultyForSubject(subject),
+                                effectiveDifficulty = stat?.effectiveDifficulty ?: GuidanceEngine.defaultDifficultyForSubject(subject),
+                                autoReasonBn = stat?.difficultyAutoNoteBn.orEmpty(),
+                                onSelectDifficulty = { diff ->
+                                    viewModel.setSubjectDifficulty(subject.id, diff)
+                                },
+                                subjectId = subject.id,
+                            )
+
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 modifier = Modifier.fillMaxWidth(),
@@ -278,7 +295,7 @@ fun SubjectDetailsScreen(
                     }
                 }
 
-                item {
+                item(key = "subject_chapters_search", contentType = "search_bar") {
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
@@ -292,23 +309,65 @@ fun SubjectDetailsScreen(
                     )
                 }
 
-                item {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        ChapterPriorityFilter.entries.forEach { filter ->
-                            SelectableChoiceChip(
-                                label = filter.labelBn,
-                                selected = priorityFilter == filter,
-                                onClick = { priorityFilter = filter },
+                item(key = "subject_chapters_filters_ai", contentType = "filter_bar") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            ChapterPriorityFilter.entries.forEach { filter ->
+                                SelectableChoiceChip(
+                                    label = filter.labelBn,
+                                    selected = priorityFilter == filter,
+                                    onClick = { priorityFilter = filter },
+                                )
+                            }
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "অধ্যায় ঘাটতি ও অগ্রাধিকার বিশ্লেষণ",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                            AiSuggestionButton(
+                                label = "AI Suggestion",
+                                isLoading = chaptersCtxSugState is AiTaskState.Loading,
+                                onClick = {
+                                    viewModel.requestContextualAiSuggestions(
+                                        surface = AiSuggestionSurface.CHAPTERS,
+                                        scopeId = subject.id,
+                                    )
+                                },
+                                testTag = "subject_chapters_ai_suggestion_button",
                             )
                         }
+                        AiSuggestionPreviewCard(
+                            state = chaptersCtxSugState,
+                            onRefresh = {
+                                viewModel.requestContextualAiSuggestions(
+                                    surface = AiSuggestionSurface.CHAPTERS,
+                                    scopeId = subject.id,
+                                    forceRefresh = true,
+                                )
+                            },
+                            onDismiss = {
+                                viewModel.dismissContextualAiSuggestions(AiSuggestionSurface.CHAPTERS)
+                            },
+                            onApplyItem = { item ->
+                                viewModel.applyContextualAiSuggestion(AiSuggestionSurface.CHAPTERS, item)
+                            },
+                            testTagPrefix = "subject_chapters",
+                        )
                     }
                 }
 
                 if (filteredChapters.isEmpty()) {
-                    item {
+                    item(key = "subject_chapters_empty", contentType = "empty_card") {
                         EmptyStateCard(
                             icon = Icons.Filled.MenuBook,
                             title = "কোনো অধ্যায় পাওয়া যায়নি",
@@ -316,7 +375,11 @@ fun SubjectDetailsScreen(
                         )
                     }
                 } else {
-                    items(filteredChapters, key = { it.id }) { chapter ->
+                    items(
+                        items = filteredChapters,
+                        key = { it.id },
+                        contentType = { "chapter_card" },
+                    ) { chapter ->
                         val chTopics = topicsByChapter[chapter.id].orEmpty()
                         val doneTopics = chTopics.count { it.isCompleted }
                         ChapterRowCard(
@@ -369,6 +432,19 @@ fun SubjectDetailsScreen(
             onOpenAiSettings = {
                 showAddChapterSheet = false
                 onOpenAiSettings()
+            },
+            quickSuggestionState = chaptersCtxSugState,
+            onRequestQuickSuggestions = {
+                viewModel.requestContextualAiSuggestions(
+                    surface = AiSuggestionSurface.CHAPTERS,
+                    scopeId = subject.id,
+                )
+            },
+            onApplyQuickSuggestion = { item ->
+                viewModel.applyContextualAiSuggestion(AiSuggestionSurface.CHAPTERS, item)
+            },
+            onDismissQuickSuggestions = {
+                viewModel.dismissContextualAiSuggestions(AiSuggestionSurface.CHAPTERS)
             },
         )
     }
@@ -557,6 +633,10 @@ private fun AddChapterBottomSheet(
     onClearDrafts: () -> Unit,
     onSignIn: () -> Unit,
     onOpenAiSettings: () -> Unit,
+    quickSuggestionState: AiTaskState<AiContextSuggestionBundle> = AiTaskState.Idle,
+    onRequestQuickSuggestions: (() -> Unit)? = null,
+    onApplyQuickSuggestion: ((AiSuggestionItem) -> Unit)? = null,
+    onDismissQuickSuggestions: (() -> Unit)? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -595,6 +675,23 @@ private fun AddChapterBottomSheet(
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Filled.Close, contentDescription = "বন্ধ করুন")
                 }
+            }
+
+            if (onRequestQuickSuggestions != null && onApplyQuickSuggestion != null && onDismissQuickSuggestions != null) {
+                AiSuggestionButton(
+                    label = "AI Suggestion (১-ট্যাপে যোগ)",
+                    isLoading = quickSuggestionState is AiTaskState.Loading,
+                    onClick = onRequestQuickSuggestions,
+                    testTag = "sheet_chapter_ai_suggestion_button",
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                AiSuggestionPreviewCard(
+                    state = quickSuggestionState,
+                    onRefresh = onRequestQuickSuggestions,
+                    onDismiss = onDismissQuickSuggestions,
+                    onApplyItem = onApplyQuickSuggestion,
+                    testTagPrefix = "sheet_chapter",
+                )
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
