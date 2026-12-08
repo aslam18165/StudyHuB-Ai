@@ -16,19 +16,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.FactCheck
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.FactCheck
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -56,6 +54,12 @@ import com.example.domain.AiModeStatus
 import com.example.domain.AiModelSelection
 import com.example.domain.AiTaskState
 import com.example.domain.ChapterTopicAuditResult
+import com.example.ui.designsystem.SelectableChoiceChip
+import com.example.ui.designsystem.StudyGlassCard
+import com.example.ui.designsystem.pressScaleFeedback
+import com.example.ui.designsystem.studyCardContainerColor
+import com.example.ui.designsystem.studyCollapseTransition
+import com.example.ui.designsystem.studyExpandTransition
 import com.example.ui.theme.LocalStudySemanticColors
 import com.example.ui.theme.LocalStudyTextMerge
 
@@ -89,13 +93,11 @@ fun ChapterTopicAiCard(
             "Firebase AI • ${aiModeStatus.modelSelection.shortLabelBn()}"
     }
 
-    Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = studyCardColors(),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)),
+    StudyGlassCard(
+        cornerRadius = 22.dp,
+        elevatedDepth = false,
         modifier = Modifier
             .fillMaxWidth()
-            .studyCardGlow(18.dp)
             .testTag("chapter_topic_ai_card"),
     ) {
         Column(
@@ -113,7 +115,7 @@ fun ChapterTopicAiCard(
                     modifier = Modifier.weight(1f),
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.FactCheck,
+                        imageVector = Icons.Outlined.FactCheck,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                     )
@@ -138,6 +140,7 @@ fun ChapterTopicAiCard(
                     border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
+                        .pressScaleFeedback()
                         .testTag("topic_ai_mode_toggle_chip"),
                 ) {
                     Row(
@@ -146,7 +149,7 @@ fun ChapterTopicAiCard(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Tune,
+                            imageVector = Icons.Outlined.Tune,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(14.dp),
@@ -159,7 +162,7 @@ fun ChapterTopicAiCard(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Icon(
-                            imageVector = if (showModeControls) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                            imageVector = if (showModeControls) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
                             contentDescription = if (showModeControls) "AI মোড লুকান" else "AI মোড দেখুন",
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(16.dp),
@@ -168,9 +171,13 @@ fun ChapterTopicAiCard(
                 }
             }
 
-            AnimatedVisibility(visible = showModeControls) {
+            AnimatedVisibility(
+                visible = showModeControls,
+                enter = studyExpandTransition(),
+                exit = studyCollapseTransition(),
+            ) {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = studyCardContainerColor(MaterialTheme.colorScheme.surface),
                     border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
@@ -195,7 +202,7 @@ fun ChapterTopicAiCard(
                                 onClick = onOpenAiSettings,
                                 modifier = Modifier.testTag("topic_ai_open_full_settings"),
                             ) {
-                                Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Icon(Icons.Outlined.Settings, contentDescription = null, modifier = Modifier.size(14.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("সব সেটিংস", style = MaterialTheme.typography.labelSmall)
                             }
@@ -278,18 +285,21 @@ fun ChapterTopicAiCard(
                     if (aiModeStatus.preferOfflineMode) {
                         Button(
                             onClick = { onSetOfflineMode(false) },
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .minimumInteractiveComponentSize()
+                                .pressScaleFeedback()
                                 .testTag("topic_ai_enable_online_button"),
                         ) {
-                            Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("AI চালু করুন")
                         }
                     }
                     OutlinedButton(
                         onClick = onOpenAiSettings,
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .weight(1f)
                             .minimumInteractiveComponentSize(),
@@ -306,18 +316,21 @@ fun ChapterTopicAiCard(
                             label = { Text("বিশেষ ফোকাস বা নির্দেশনা (ঐচ্ছিক)") },
                             placeholder = { Text("যেমন: বোর্ড সৃজনশীলের জন্য জরুরি টপিক দেখো") },
                             singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("topic_ai_hint_input"),
                         )
                         Button(
                             onClick = { onRunTopicAudit(focusHint, false) },
+                            shape = RoundedCornerShape(16.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .minimumInteractiveComponentSize()
+                                .pressScaleFeedback()
                                 .testTag("run_topic_ai_audit_button"),
                         ) {
-                            Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 if (existingTopicCount > 0) {
@@ -330,24 +343,13 @@ fun ChapterTopicAiCard(
                     }
 
                     is AiTaskState.Loading -> {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.padding(vertical = 6.dp),
-                        ) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                            Text(
-                                text = "বিদ্যমান টপিক রিচেক ও ঘাটতি যাচাই হচ্ছে...",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                        AiSuggestionSkeleton(rowCount = 3)
                     }
 
                     is AiTaskState.Error -> {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
@@ -396,7 +398,7 @@ fun ChapterTopicAiCard(
                     is AiTaskState.Success -> {
                         val result = auditState.data
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -418,7 +420,7 @@ fun ChapterTopicAiCard(
                             result.existingReviews.forEach { review ->
                                 val canImprove = review.suggestedSubtopicsText.isNotBlank()
                                 Surface(
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                     color = studyCardContainerColor(MaterialTheme.colorScheme.surface),
                                     border = BorderStroke(
                                         width = if (review.applyUpdate) 1.4.dp else 0.85.dp,
@@ -430,7 +432,8 @@ fun ChapterTopicAiCard(
                                     ),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .pressScaleFeedback(enabled = canImprove)
                                         .clickable(enabled = canImprove) {
                                             onToggleExistingReview(review.topicId)
                                         }
@@ -528,7 +531,7 @@ fun ChapterTopicAiCard(
                             )
                             result.missingTopics.forEach { draft ->
                                 Surface(
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                     color = studyCardContainerColor(MaterialTheme.colorScheme.surface),
                                     border = BorderStroke(
                                         width = if (draft.isSelected) 1.4.dp else 0.85.dp,
@@ -540,7 +543,8 @@ fun ChapterTopicAiCard(
                                     ),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .pressScaleFeedback()
                                         .clickable { onToggleMissingTopic(draft.id) }
                                         .testTag("topic_audit_missing_${draft.id}"),
                                 ) {
@@ -598,9 +602,11 @@ fun ChapterTopicAiCard(
                             }
                             OutlinedButton(
                                 onClick = { onRunTopicAudit(focusHint, true) },
-                                modifier = Modifier.minimumInteractiveComponentSize(),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .pressScaleFeedback(),
                             ) {
-                                Icon(Icons.Filled.Refresh, contentDescription = "পুনরায় যাচাই", modifier = Modifier.size(16.dp))
+                                Icon(Icons.Outlined.Refresh, contentDescription = "পুনরায় যাচাই", modifier = Modifier.size(16.dp))
                             }
                             Button(
                                 enabled = selectedChangesCount > 0,
@@ -608,9 +614,10 @@ fun ChapterTopicAiCard(
                                 modifier = Modifier
                                     .weight(1f)
                                     .minimumInteractiveComponentSize()
+                                    .pressScaleFeedback(enabled = selectedChangesCount > 0)
                                     .testTag("approve_topic_audit_button"),
                             ) {
-                                Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("সংরক্ষণ (${GuidanceEngine.toBanglaDigits(selectedChangesCount)})")
                             }

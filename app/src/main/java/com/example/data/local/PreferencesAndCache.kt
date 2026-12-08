@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.domain.AiEngineMode
@@ -20,6 +21,8 @@ import com.example.domain.ThemeMode
 import com.example.domain.UiEffectSettings
 import com.example.domain.UiLightingPalette
 import com.example.domain.UiLightingPreset
+import com.example.ui.theme.DEFAULT_CUSTOM_ACCENT_ARGB
+import com.example.ui.theme.argbForPreset
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
@@ -34,6 +37,7 @@ data class StudyPreferencesData(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val materialThemeStyle: MaterialThemeStyle = MaterialThemeStyle.CUSTOM_ACCENT,
     val themeColorPreset: ThemeColorPreset = ThemeColorPreset.EMERALD,
+    val customAccentColorArgb: Long = DEFAULT_CUSTOM_ACCENT_ARGB,
     val textMergeMode: TextMergeMode = TextMergeMode.OFF,
     val lastActiveTextMergeMode: TextMergeMode = TextMergeMode.COMPACT,
     val dailyIntensity: DailyIntensity = DailyIntensity.BALANCED,
@@ -55,6 +59,7 @@ class StudyPreferencesStore(context: Context) {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val MATERIAL_THEME_STYLE = stringPreferencesKey("material_theme_style")
         val THEME_COLOR_PRESET = stringPreferencesKey("theme_color_preset")
+        val CUSTOM_ACCENT_ARGB = longPreferencesKey("custom_accent_argb")
         val PROFESSIONAL_TEXT_MERGE = booleanPreferencesKey("professional_text_merge")
         val TEXT_MERGE_MODE = stringPreferencesKey("text_merge_mode")
         val LAST_ACTIVE_TEXT_MERGE_MODE = stringPreferencesKey("last_active_text_merge_mode")
@@ -117,12 +122,12 @@ class StudyPreferencesStore(context: Context) {
 
         val uiPreset = prefs[Keys.UI_PRESET]?.let { raw ->
             UiLightingPreset.entries.firstOrNull { it.name == raw }
-        } ?: UiLightingPreset.FROST_STUDIO
+        } ?: UiLightingPreset.CLASSIC
         val uiPalette = prefs[Keys.UI_PALETTE]?.let { raw ->
             UiLightingPalette.entries.firstOrNull { it.name == raw }
         } ?: UiLightingPalette.AUTO_THEME
         val defaults = UiEffectSettings.forPreset(
-            if (uiPreset == UiLightingPreset.CUSTOM) UiLightingPreset.FROST_STUDIO else uiPreset
+            if (uiPreset == UiLightingPreset.CUSTOM) UiLightingPreset.CLASSIC else uiPreset
         )
 
         val uiEffects = UiEffectSettings(
@@ -138,10 +143,13 @@ class StudyPreferencesStore(context: Context) {
             touchSpotlightEnabled = prefs[Keys.UI_TOUCH_SPOTLIGHT] ?: defaults.touchSpotlightEnabled,
         )
 
+        val customAccentColorArgb = (prefs[Keys.CUSTOM_ACCENT_ARGB] ?: argbForPreset(preset)) or 0xFF000000L
+
         StudyPreferencesData(
             themeMode = mode,
             materialThemeStyle = materialStyle,
             themeColorPreset = preset,
+            customAccentColorArgb = customAccentColorArgb,
             textMergeMode = textMergeMode,
             lastActiveTextMergeMode = lastActiveTextMerge,
             dailyIntensity = intensity,
@@ -175,10 +183,22 @@ class StudyPreferencesStore(context: Context) {
     suspend fun setThemeColorPreset(preset: ThemeColorPreset) {
         dataStore.edit { prefs ->
             prefs[Keys.THEME_COLOR_PRESET] = preset.name
-            prefs[Keys.MATERIAL_THEME_STYLE] = if (preset == ThemeColorPreset.DYNAMIC) {
-                MaterialThemeStyle.MATERIAL_YOU.name
+            if (preset == ThemeColorPreset.DYNAMIC) {
+                prefs[Keys.MATERIAL_THEME_STYLE] = MaterialThemeStyle.MATERIAL_YOU.name
             } else {
-                MaterialThemeStyle.CUSTOM_ACCENT.name
+                prefs[Keys.MATERIAL_THEME_STYLE] = MaterialThemeStyle.CUSTOM_ACCENT.name
+                prefs[Keys.CUSTOM_ACCENT_ARGB] = argbForPreset(preset)
+            }
+        }
+    }
+
+    suspend fun setCustomAccentColorArgb(argb: Long) {
+        val normalized = argb or 0xFF000000L
+        dataStore.edit { prefs ->
+            prefs[Keys.CUSTOM_ACCENT_ARGB] = normalized
+            prefs[Keys.MATERIAL_THEME_STYLE] = MaterialThemeStyle.CUSTOM_ACCENT.name
+            if (prefs[Keys.THEME_COLOR_PRESET] == ThemeColorPreset.DYNAMIC.name) {
+                prefs[Keys.THEME_COLOR_PRESET] = ThemeColorPreset.EMERALD.name
             }
         }
     }
@@ -265,6 +285,7 @@ class StudyPreferencesStore(context: Context) {
             prefs[Keys.THEME_MODE] = snapshot.themeMode.name
             prefs[Keys.MATERIAL_THEME_STYLE] = snapshot.materialThemeStyle.name
             prefs[Keys.THEME_COLOR_PRESET] = snapshot.themeColorPreset.name
+            prefs[Keys.CUSTOM_ACCENT_ARGB] = snapshot.customAccentColorArgb or 0xFF000000L
             prefs[Keys.TEXT_MERGE_MODE] = snapshot.textMergeMode.name
             prefs[Keys.PROFESSIONAL_TEXT_MERGE] = snapshot.textMergeMode.isEnabled
             if (snapshot.textMergeMode.isEnabled) {
@@ -315,7 +336,7 @@ class StudyPreferencesStore(context: Context) {
     }
 
     suspend fun applyUiPreset(preset: UiLightingPreset) {
-        val target = if (preset == UiLightingPreset.CUSTOM) UiLightingPreset.FROST_STUDIO else preset
+        val target = if (preset == UiLightingPreset.CUSTOM) UiLightingPreset.CLASSIC else preset
         val cfg = UiEffectSettings.forPreset(target)
         dataStore.edit { prefs ->
             prefs[Keys.UI_PRESET] = target.name
@@ -402,7 +423,22 @@ class StudyPreferencesStore(context: Context) {
     }
 
     suspend fun resetUiEffects() {
-        applyUiPreset(UiLightingPreset.FROST_STUDIO)
+        val cfg = UiEffectSettings.forPreset(UiLightingPreset.CLASSIC)
+        dataStore.edit { prefs ->
+            prefs[Keys.CUSTOM_ACCENT_ARGB] = DEFAULT_CUSTOM_ACCENT_ARGB
+            prefs[Keys.MATERIAL_THEME_STYLE] = MaterialThemeStyle.CUSTOM_ACCENT.name
+            prefs[Keys.THEME_COLOR_PRESET] = ThemeColorPreset.EMERALD.name
+            prefs[Keys.UI_PRESET] = UiLightingPreset.CLASSIC.name
+            prefs[Keys.UI_PALETTE] = cfg.palette.name
+            prefs[Keys.UI_EDGE_GLOW] = cfg.edgeGlowEnabled
+            prefs[Keys.UI_GRADIENT_LIGHTING] = cfg.gradientLightingEnabled
+            prefs[Keys.UI_GLASSMORPHISM] = cfg.glassmorphismEnabled
+            prefs[Keys.UI_CARD_TRANSPARENCY] = cfg.cardTransparency
+            prefs[Keys.UI_GLASS_BLUR] = cfg.glassBlurLevel
+            prefs[Keys.UI_GLOW_INTENSITY] = cfg.glowIntensity
+            prefs[Keys.UI_ANIMATION_SPEED] = cfg.animationSpeed
+            prefs[Keys.UI_TOUCH_SPOTLIGHT] = cfg.touchSpotlightEnabled
+        }
     }
 }
 

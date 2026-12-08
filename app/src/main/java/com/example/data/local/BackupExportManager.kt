@@ -13,6 +13,8 @@ import com.example.domain.UiEffectSettings
 import com.example.domain.UiLightingPalette
 import com.example.domain.UiLightingPreset
 import com.example.domain.VerificationStatus
+import com.example.ui.theme.DEFAULT_CUSTOM_ACCENT_ARGB
+import com.example.ui.theme.argbForPreset
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.DateFormat
@@ -139,6 +141,7 @@ object BackupExportManager {
                 .put("themeMode", preferences.themeMode.name)
                 .put("materialThemeStyle", preferences.materialThemeStyle.name)
                 .put("themeColorPreset", preferences.themeColorPreset.name)
+                .put("customAccentColorArgb", preferences.customAccentColorArgb)
                 .put("textMergeMode", preferences.textMergeMode.name)
                 .put("aiModelSelection", preferences.aiModelSelection.name)
                 .put("aiEngineMode", preferences.aiEngineMode.name)
@@ -361,6 +364,14 @@ object BackupExportManager {
                     touchSpotlightEnabled = u.optBoolean("touchSpotlightEnabled", true),
                 )
             }
+            val parsedColorPreset = ThemeColorPreset.entries.firstOrNull {
+                it.name == prefsObj.optString("themeColorPreset")
+            } ?: ThemeColorPreset.DYNAMIC
+            val parsedCustomAccent = if (prefsObj.has("customAccentColorArgb")) {
+                prefsObj.optLong("customAccentColorArgb", DEFAULT_CUSTOM_ACCENT_ARGB) or 0xFF000000L
+            } else {
+                argbForPreset(parsedColorPreset)
+            }
             BackupPreferencesSnapshot(
                 dailyIntensity = DailyIntensity.entries.firstOrNull {
                     it.name == prefsObj.optString("dailyIntensity")
@@ -381,9 +392,8 @@ object BackupExportManager {
                 materialThemeStyle = MaterialThemeStyle.entries.firstOrNull {
                     it.name == prefsObj.optString("materialThemeStyle")
                 } ?: MaterialThemeStyle.MATERIAL_YOU,
-                themeColorPreset = ThemeColorPreset.entries.firstOrNull {
-                    it.name == prefsObj.optString("themeColorPreset")
-                } ?: ThemeColorPreset.DYNAMIC,
+                themeColorPreset = parsedColorPreset,
+                customAccentColorArgb = parsedCustomAccent,
                 textMergeMode = TextMergeMode.entries.firstOrNull {
                     it.name == prefsObj.optString("textMergeMode")
                 } ?: TextMergeMode.OFF,

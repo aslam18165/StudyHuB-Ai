@@ -1,23 +1,19 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -28,7 +24,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -38,10 +33,10 @@ import com.example.data.local.GuidanceEngine
 import com.example.ui.StudyHubUiState
 import com.example.ui.components.BackNavigationButton
 import com.example.ui.components.EmptyStateCard
-import com.example.ui.components.SelectableChoiceChip
-import com.example.ui.components.studyCardBorder
-import com.example.ui.components.studyCardColors
-import com.example.ui.components.studyCardGlow
+import com.example.ui.designsystem.SelectableChoiceChip
+import com.example.ui.designsystem.StudyGlassCard
+import com.example.ui.designsystem.StudyModernTopBar
+import com.example.ui.theme.LocalStudyTextMerge
 
 private enum class SearchCategory(val labelBn: String) {
     ALL("সবগুলো"),
@@ -69,6 +64,7 @@ fun GlobalSearchScreen(
 ) {
     var query by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(SearchCategory.ALL) }
+    val textMerge = LocalStudyTextMerge.current
 
     val subjectsById = remember(uiState.subjects) { uiState.subjects.associateBy { it.id } }
     val chaptersById = remember(uiState.chapters) { uiState.chapters.associateBy { it.id } }
@@ -89,7 +85,7 @@ fun GlobalSearchScreen(
                                 subtitle = "${sub?.nameBn.orEmpty()} (${sub?.paperLabel.orEmpty()})",
                                 chapterId = ch.id,
                                 openPractice = false,
-                            )
+                            ),
                         )
                     }
                 }
@@ -107,7 +103,7 @@ fun GlobalSearchScreen(
                                 subtitle = "${sub?.nameBn.orEmpty()} • অধ্যায় ${GuidanceEngine.toBanglaDigits(ch?.chapterNumber ?: 1)}",
                                 chapterId = topic.chapterId,
                                 openPractice = false,
-                            )
+                            ),
                         )
                     }
                 }
@@ -124,7 +120,7 @@ fun GlobalSearchScreen(
                                 subtitle = "${ch?.titleBn.orEmpty()} • ${card.backText}",
                                 chapterId = card.chapterId,
                                 openPractice = true,
-                            )
+                            ),
                         )
                     }
                 }
@@ -141,7 +137,7 @@ fun GlobalSearchScreen(
                                 subtitle = ch?.titleBn.orEmpty(),
                                 chapterId = pq.chapterId,
                                 openPractice = true,
-                            )
+                            ),
                         )
                     }
                 }
@@ -150,37 +146,41 @@ fun GlobalSearchScreen(
     }
 
     LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 36.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 36.dp),
+        verticalArrangement = Arrangement.spacedBy(textMerge.cardSpacing),
         modifier = Modifier
             .fillMaxSize()
-            .statusBarsPadding()
             .navigationBarsPadding()
             .testTag("global_search_screen"),
     ) {
         item(key = "global_search_header", contentType = "header") {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                BackNavigationButton(onClick = onBack)
-                Text(
-                    text = "সব বিষয় ও নোটে খুঁজুন",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    modifier = Modifier.padding(start = 4.dp),
-                )
-            }
+            StudyModernTopBar(
+                title = "সব বিষয় ও নোটে খুঁজুন",
+                subtitle = "অধ্যায়, টপিক, নোট ও অনুশীলন প্রশ্ন",
+                leading = { BackNavigationButton(onClick = onBack) },
+            )
         }
 
         item(key = "global_search_input", contentType = "search_bar") {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = { Text("অধ্যায়, টপিক, নোট, ফ্ল্যাশকার্ড বা প্রশ্ন লিখুন...") },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("global_search_input"),
-            )
+            StudyGlassCard(
+                cornerRadius = 22.dp,
+                elevatedDepth = true,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = { Text("অধ্যায়, টপিক, নোট, ফ্ল্যাশকার্ড বা প্রশ্ন লিখুন...") },
+                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("global_search_input"),
+                    )
+                }
+            }
         }
 
         item(key = "global_search_categories", contentType = "filter_bar") {
@@ -202,7 +202,7 @@ fun GlobalSearchScreen(
         if (query.isBlank()) {
             item(key = "global_search_prompt_empty", contentType = "empty_card") {
                 EmptyStateCard(
-                    icon = Icons.Filled.Search,
+                    icon = Icons.Outlined.Search,
                     title = "খুঁজতে টাইপ করা শুরু করুন",
                     subtitle = "সব বিষয়, অধ্যায়, নোট, টপিক, ফ্ল্যাশকার্ড ও প্রশ্ন থেকে তাৎক্ষণিক ফলাফল দেখুন।",
                 )
@@ -210,34 +210,31 @@ fun GlobalSearchScreen(
         } else if (results.isEmpty()) {
             item(key = "global_search_no_results", contentType = "empty_card") {
                 EmptyStateCard(
-                    icon = Icons.Filled.Search,
+                    icon = Icons.Outlined.Search,
                     title = "কোনো মিল পাওয়া যায়নি",
                     subtitle = "অন্য কোনো শব্দ বা বিভাগ দিয়ে চেষ্টা করুন।",
                 )
             }
         } else {
             items(results, key = { it.key }, contentType = { "search_result" }) { row ->
-                Card(
+                StudyGlassCard(
+                    cornerRadius = 20.dp,
+                    elevatedDepth = false,
                     onClick = {
                         if (row.openPractice) onOpenPractice(row.chapterId) else onOpenChapter(row.chapterId)
                     },
-                    shape = RoundedCornerShape(16.dp),
-                    colors = studyCardColors(),
-                    border = studyCardBorder(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .studyCardGlow(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(14.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.padding(14.dp)) {
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
+                            shape = CircleShape,
                             color = MaterialTheme.colorScheme.primaryContainer,
                         ) {
                             Text(
                                 text = row.badge,
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
                             )
                         }
                         Text(

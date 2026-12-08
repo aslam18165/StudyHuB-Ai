@@ -1,7 +1,6 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,25 +15,23 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,7 +42,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -56,6 +52,12 @@ import com.example.data.local.SubjectEntity
 import com.example.data.local.SyllabusTopicEntity
 import com.example.domain.AiTaskState
 import com.example.domain.ChapterDraftItem
+import com.example.ui.designsystem.StudyGlassBottomSheet
+import com.example.ui.designsystem.StudyGlassCard
+import com.example.ui.designsystem.StudySegmentedPillBar
+import com.example.ui.designsystem.pressScaleFeedback
+import com.example.ui.designsystem.studyCollapseTransition
+import com.example.ui.designsystem.studyExpandTransition
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -120,10 +122,9 @@ fun ChapterTopicModal(
         subjectChapters.filterNot { it.id in topicChapterIds }
     }
 
-    ModalBottomSheet(
+    StudyGlassBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -131,7 +132,7 @@ fun ChapterTopicModal(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
+                .padding(bottom = 24.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -141,7 +142,7 @@ fun ChapterTopicModal(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "টপিক ও অনুপস্থিত অধ্যায়",
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
@@ -150,38 +151,26 @@ fun ChapterTopicModal(
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Filled.Close, contentDescription = "বন্ধ করুন")
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.minimumInteractiveComponentSize(),
+                ) {
+                    Icon(Icons.Outlined.Close, contentDescription = "বন্ধ করুন")
                 }
             }
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                SelectableChoiceChip(
-                    label = "যেসব অধ্যায় দেওয়া নেই",
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("sheet_missing_chapters_tab"),
-                )
-                SelectableChoiceChip(
-                    label = "টপিক লিখুন",
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("sheet_add_topic_tab"),
-                )
-            }
+            StudySegmentedPillBar(
+                items = listOf(0, 1),
+                selectedItem = selectedTab,
+                labelProvider = { if (it == 0) "যেসব অধ্যায় দেওয়া নেই" else "টপিক লিখুন" },
+                testTagProvider = { if (it == 0) "sheet_missing_chapters_tab" else "sheet_add_topic_tab" },
+                onSelect = { selectedTab = it },
+            )
 
             if (selectedTab == 0) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                    border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.outlineVariant),
+                StudyGlassCard(
+                    cornerRadius = 18.dp,
+                    baseColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
@@ -216,15 +205,14 @@ fun ChapterTopicModal(
 
                 Text(
                     text = "যেসব অধ্যায় এখনো দেওয়া নেই (AI সাজেশন)",
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
 
                 if (!isAiAvailable) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                        border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                    StudyGlassCard(
+                        cornerRadius = 18.dp,
+                        baseColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(
@@ -243,9 +231,13 @@ fun ChapterTopicModal(
                             )
                             OutlinedButton(
                                 onClick = onOpenAiSettings,
-                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .pressScaleFeedback(),
                             ) {
-                                Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Outlined.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text("AI ও অফলাইন মোড সেটিংস খুলুন")
                             }
@@ -261,26 +253,19 @@ fun ChapterTopicModal(
                                         false,
                                     )
                                 },
-                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .pressScaleFeedback(),
                             ) {
-                                Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text("অনুপস্থিত অধ্যায়গুলো দেখুন")
                             }
                         }
                         is AiTaskState.Loading -> {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.padding(vertical = 8.dp),
-                            ) {
-                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                Text(
-                                    text = "যেসব অধ্যায় দেওয়া নেই তা খোঁজা হচ্ছে...",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                            AiSuggestionSkeleton(rowCount = 3)
                         }
                         is AiTaskState.Error -> {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -296,6 +281,7 @@ fun ChapterTopicModal(
                                             true,
                                         )
                                     },
+                                    modifier = Modifier.minimumInteractiveComponentSize(),
                                 ) {
                                     Text("আবার চেষ্টা করুন")
                                 }
@@ -321,19 +307,16 @@ fun ChapterTopicModal(
                                             true,
                                         )
                                     },
+                                    modifier = Modifier.minimumInteractiveComponentSize(),
                                 ) {
                                     Text("নতুন করে আনুন")
                                 }
                             }
                             drafts.forEach { draft ->
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = studyCardContainerColor(MaterialTheme.colorScheme.surface),
-                                    border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.outlineVariant),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable { onToggleChapterDraftSelection(draft.id) },
+                                StudyGlassCard(
+                                    cornerRadius = 16.dp,
+                                    onClick = { onToggleChapterDraftSelection(draft.id) },
+                                    modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.Top,
@@ -366,18 +349,24 @@ fun ChapterTopicModal(
                             ) {
                                 OutlinedButton(
                                     onClick = onClearChapterDrafts,
-                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize(),
                                 ) {
                                     Text("বাতিল")
                                 }
                                 Button(
                                     enabled = drafts.any { it.isSelected },
+                                    shape = RoundedCornerShape(14.dp),
                                     onClick = onApproveSelectedChapters,
                                     modifier = Modifier
                                         .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .pressScaleFeedback(enabled = drafts.any { it.isSelected })
                                         .testTag("approve_missing_chapters_button"),
                                 ) {
-                                    Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
                                     Text("অধ্যায় যোগ করুন")
                                 }
@@ -388,18 +377,24 @@ fun ChapterTopicModal(
 
                 OutlinedButton(
                     onClick = { showInlineManualChapter = !showInlineManualChapter },
-                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .pressScaleFeedback(),
                 ) {
-                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(if (showInlineManualChapter) "হাতে লেখার ফর্ম লুকান" else "নিজে নতুন অধ্যায় লিখুন")
                 }
 
-                if (showInlineManualChapter) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = studyCardContainerColor(MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.outlineVariant),
+                AnimatedVisibility(
+                    visible = showInlineManualChapter,
+                    enter = studyExpandTransition(),
+                    exit = studyCollapseTransition(),
+                ) {
+                    StudyGlassCard(
+                        cornerRadius = 18.dp,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(
@@ -413,6 +408,7 @@ fun ChapterTopicModal(
                                 },
                                 label = { Text("অধ্যায় নম্বর") },
                                 singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -421,6 +417,7 @@ fun ChapterTopicModal(
                                 onValueChange = { manualChapterTitle = it },
                                 label = { Text("অধ্যায়ের শিরোনাম") },
                                 singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             OutlinedTextField(
@@ -428,15 +425,20 @@ fun ChapterTopicModal(
                                 onValueChange = { manualChapterSummary = it },
                                 label = { Text("সংক্ষিপ্ত বিবরণ (ঐচ্ছিক)") },
                                 minLines = 2,
+                                shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             Button(
                                 enabled = manualChapterTitle.trim().isNotEmpty(),
+                                shape = RoundedCornerShape(14.dp),
                                 onClick = {
                                     val num = maxOf(1, manualChapterNum.toIntOrNull() ?: nextSuggestedNum)
                                     onSaveChapterManual(num, manualChapterTitle.trim(), manualChapterSummary.trim())
                                 },
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .pressScaleFeedback(enabled = manualChapterTitle.trim().isNotEmpty()),
                             ) {
                                 Text("নতুন অধ্যায় সংরক্ষণ করুন")
                             }
@@ -450,6 +452,7 @@ fun ChapterTopicModal(
                     label = { Text("টপিকের নাম") },
                     placeholder = { Text("যেমন: হিসাব সমীকরণের প্রভাব") },
                     singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("manual_topic_title_input"),
@@ -460,6 +463,7 @@ fun ChapterTopicModal(
                     label = { Text("উপ-টপিকসমূহ (ঐচ্ছিক)") },
                     placeholder = { Text("উপ-টপিক বা মূল পয়েন্ট...") },
                     minLines = 2,
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Row(
@@ -468,18 +472,24 @@ fun ChapterTopicModal(
                 ) {
                     OutlinedButton(
                         onClick = onDismiss,
-                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize(),
                     ) {
                         Text("বাতিল")
                     }
                     Button(
                         enabled = topicTitle.trim().isNotEmpty(),
+                        shape = RoundedCornerShape(14.dp),
                         onClick = { onSaveTopicManual(topicTitle.trim(), topicSubtopics.trim()) },
                         modifier = Modifier
                             .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .pressScaleFeedback(enabled = topicTitle.trim().isNotEmpty())
                             .testTag("save_manual_topic_button"),
                     ) {
-                        Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("টপিক সংরক্ষণ")
                     }

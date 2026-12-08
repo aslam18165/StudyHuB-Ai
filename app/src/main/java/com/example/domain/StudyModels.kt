@@ -87,14 +87,14 @@ enum class UiLightingPalette(val labelBn: String) {
 
 @Immutable
 data class UiEffectSettings(
-    val preset: UiLightingPreset = UiLightingPreset.FROST_STUDIO,
+    val preset: UiLightingPreset = UiLightingPreset.CLASSIC,
     val palette: UiLightingPalette = UiLightingPalette.AUTO_THEME,
     val edgeGlowEnabled: Boolean = false,
-    val gradientLightingEnabled: Boolean = true,
-    val glassmorphismEnabled: Boolean = true,
-    val cardTransparency: Float = 0.16f,
-    val glassBlurLevel: Float = 0.35f,
-    val glowIntensity: Float = 0.42f,
+    val gradientLightingEnabled: Boolean = false,
+    val glassmorphismEnabled: Boolean = false,
+    val cardTransparency: Float = 0.0f,
+    val glassBlurLevel: Float = 0.0f,
+    val glowIntensity: Float = 0.30f,
     val animationSpeed: Float = 1.0f,
     val touchSpotlightEnabled: Boolean = false,
 ) {

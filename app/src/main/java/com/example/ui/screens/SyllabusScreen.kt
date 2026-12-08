@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -14,26 +13,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.automirrored.outlined.ListAlt
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.ListAlt
-import androidx.compose.material.icons.filled.RadioButtonUnchecked
-import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,7 +46,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -63,18 +57,23 @@ import com.example.domain.AiTaskState
 import com.example.domain.VerificationStatus
 import com.example.ui.StudyHubUiState
 import com.example.ui.StudyHubViewModel
+import com.example.ui.components.AiSuggestionSkeleton
 import com.example.ui.components.BackNavigationButton
+import com.example.ui.components.ChapterListSkeleton
 import com.example.ui.components.ChapterTopicModal
 import com.example.ui.components.ConfirmDestructiveDialog
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.InfoIconButton
-import com.example.ui.components.SelectableChoiceChip
 import com.example.ui.components.StudyInfoDialog
 import com.example.ui.components.VerificationBadge
-import com.example.ui.components.studyCardBorder
-import com.example.ui.components.studyCardColors
-import com.example.ui.components.studyCardContainerColor
-import com.example.ui.components.studyCardGlow
+import com.example.ui.designsystem.SelectableChoiceChip
+import com.example.ui.designsystem.StudyGlassCard
+import com.example.ui.designsystem.StudyModernTopBar
+import com.example.ui.designsystem.StudySegmentedPillBar
+import com.example.ui.designsystem.pressScaleFeedback
+import com.example.ui.designsystem.studyCardContainerColor
+import com.example.ui.designsystem.studyInteractiveSurface
+import com.example.ui.theme.LocalStudyTextMerge
 
 private enum class SyllabusVerifyFilter(val labelBn: String) {
     ALL("সবগুলো"),
@@ -92,10 +91,11 @@ fun SyllabusScreen(
     onOpenAiSettings: () -> Unit,
 ) {
     val context = LocalContext.current
+    val textMerge = LocalStudyTextMerge.current
     var selectedSubjectId by remember(initialSubjectId, uiState.subjects) {
         mutableStateOf(
             initialSubjectId?.takeIf { id -> uiState.subjects.any { it.id == id } }
-                ?: uiState.subjects.firstOrNull()?.id
+                ?: uiState.subjects.firstOrNull()?.id,
         )
     }
 
@@ -149,171 +149,197 @@ fun SyllabusScreen(
     }
 
     LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 36.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 36.dp),
+        verticalArrangement = Arrangement.spacedBy(textMerge.cardSpacing),
         modifier = Modifier
             .fillMaxSize()
-            .statusBarsPadding()
             .navigationBarsPadding()
             .testTag("syllabus_screen"),
     ) {
         item(key = "syllabus_header", contentType = "header") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                    BackNavigationButton(onClick = onBack)
-                    Text(
-                        text = "সিলেবাস ও টপিক যাচাই",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        modifier = Modifier.padding(start = 4.dp),
-                    )
-                }
-                InfoIconButton(onClick = { showInfoDialog = true })
-            }
+            StudyModernTopBar(
+                title = "সিলেবাস ও টপিক যাচাই",
+                subtitle = selectedSubject?.let { "${it.nameBn} (${it.paperLabel})" },
+                leading = { BackNavigationButton(onClick = onBack) },
+                trailing = { InfoIconButton(onClick = { showInfoDialog = true }) },
+            )
         }
 
-        item(key = "syllabus_subject_chips", contentType = "subject_chips") {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(
-                    items = uiState.subjects,
-                    key = { it.id },
-                    contentType = { "subject_chip" },
-                ) { sub ->
-                    SelectableChoiceChip(
-                        label = "${sub.nameBn} (${sub.paperLabel})",
-                        selected = sub.id == selectedSubjectId,
-                        onClick = { selectedSubjectId = sub.id },
-                    )
-                }
+        if (!uiState.isSeeded && uiState.subjects.isEmpty()) {
+            item(key = "syllabus_skeleton", contentType = "skeleton") {
+                ChapterListSkeleton()
             }
-        }
-
-        if (subjectChapters.isNotEmpty()) {
-            item(key = "syllabus_chapter_chips", contentType = "chapter_chips") {
+        } else {
+            item(key = "syllabus_subject_chips", contentType = "subject_chips") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(
-                        items = subjectChapters,
+                        items = uiState.subjects,
                         key = { it.id },
-                        contentType = { "chapter_chip" },
-                    ) { ch ->
+                        contentType = { "subject_chip" },
+                    ) { sub ->
                         SelectableChoiceChip(
-                            label = "অধ্যায় ${GuidanceEngine.toBanglaDigits(ch.chapterNumber)}: ${ch.titleBn}",
-                            selected = ch.id == selectedChapterId,
-                            onClick = { selectedChapterId = ch.id },
+                            label = "${sub.nameBn} (${sub.paperLabel})",
+                            selected = sub.id == selectedSubjectId,
+                            onClick = { selectedSubjectId = sub.id },
                         )
                     }
                 }
             }
-        }
 
-        if (selectedSubject != null && selectedChapter != null) {
-            item(key = "syllabus_topic_modal_btn", contentType = "actions") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            if (subjectChapters.isNotEmpty()) {
+                item(key = "syllabus_chapter_chips", contentType = "chapter_chips") {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(
+                            items = subjectChapters,
+                            key = { it.id },
+                            contentType = { "chapter_chip" },
+                        ) { ch ->
+                            SelectableChoiceChip(
+                                label = "অধ্যায় ${GuidanceEngine.toBanglaDigits(ch.chapterNumber)}: ${ch.titleBn}",
+                                selected = ch.id == selectedChapterId,
+                                onClick = { selectedChapterId = ch.id },
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (selectedSubject != null && selectedChapter != null) {
+                item(key = "syllabus_topic_modal_btn", contentType = "actions") {
                     OutlinedButton(
                         onClick = { showTopicModal = true },
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .pressScaleFeedback()
                             .testTag("syllabus_open_topic_modal_button"),
                     ) {
-                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("টপিক / অনুপস্থিত অধ্যায়")
                     }
                 }
-            }
 
-            item(key = "syllabus_ai_draft_card", contentType = "ai_draft_card") {
-                Card(
-                    shape = RoundedCornerShape(18.dp),
-                    colors = studyCardColors(),
-                    border = studyCardBorder(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .studyCardGlow(18.dp),
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(14.dp)) {
-                        Text(
-                            text = "AI সিলেবাস টপিক খসড়া",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        )
-                        OutlinedTextField(
-                            value = aiChapterHint,
-                            onValueChange = { aiChapterHint = it },
-                            label = { Text("অধ্যায় বা শর্ট সিলেবাস নির্দেশনা (ঐচ্ছিক)") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        if (!uiState.aiModeStatus.isAiActive) {
-                            OutlinedButton(onClick = onOpenAiSettings, modifier = Modifier.fillMaxWidth()) {
-                                Text("AI চালু করতে সেটিংস / সাইন-ইন দেখুন")
-                            }
-                        } else {
-                            when (syllabusDraftState) {
-                                is AiTaskState.Idle -> {
-                                    Button(
-                                        onClick = {
-                                            val hint = aiChapterHint.ifBlank { selectedChapter.titleBn }
-                                            viewModel.requestSyllabusAiDraft(selectedSubject, hint, false)
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("AI দিয়ে টপিক খসড়া তৈরি করুন")
-                                    }
+                item(key = "syllabus_ai_draft_card", contentType = "ai_draft_card") {
+                    StudyGlassCard(
+                        cornerRadius = 22.dp,
+                        elevatedDepth = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(textMerge.cardPadding),
+                        ) {
+                            Text(
+                                text = "AI সিলেবাস টপিক খসড়া",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            )
+                            OutlinedTextField(
+                                value = aiChapterHint,
+                                onValueChange = { aiChapterHint = it },
+                                label = { Text("অধ্যায় বা শর্ট সিলেবাস নির্দেশনা (ঐচ্ছিক)") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            if (!uiState.aiModeStatus.isAiActive) {
+                                OutlinedButton(
+                                    onClick = onOpenAiSettings,
+                                    modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize(),
+                                ) {
+                                    Text("AI চালু করতে সেটিংস / সাইন-ইন দেখুন")
                                 }
-                                is AiTaskState.Loading -> {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                        Text("টপিক খসড়া তৈরি হচ্ছে...", style = MaterialTheme.typography.bodySmall)
-                                    }
-                                }
-                                is AiTaskState.Error -> {
-                                    Text(syllabusDraftState.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                                    OutlinedButton(onClick = {
-                                        viewModel.requestSyllabusAiDraft(selectedSubject, aiChapterHint.ifBlank { selectedChapter.titleBn }, true)
-                                    }) { Text("আবার চেষ্টা করুন") }
-                                }
-                                is AiTaskState.Success -> {
-                                    syllabusDraftState.data.forEach { d ->
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = studyCardContainerColor(MaterialTheme.colorScheme.surface),
-                                            border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.outlineVariant),
+                            } else {
+                                when (syllabusDraftState) {
+                                    is AiTaskState.Idle -> {
+                                        Button(
+                                            onClick = {
+                                                val hint = aiChapterHint.ifBlank { selectedChapter.titleBn }
+                                                viewModel.requestSyllabusAiDraft(selectedSubject, hint, false)
+                                            },
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .clickable { viewModel.toggleDraftItemSelection(selectedSubject.id, d.id) },
+                                                .minimumInteractiveComponentSize()
+                                                .pressScaleFeedback(),
                                         ) {
-                                            Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(10.dp)) {
-                                                Checkbox(
-                                                    checked = d.isSelected,
-                                                    onCheckedChange = { viewModel.toggleDraftItemSelection(selectedSubject.id, d.id) },
+                                            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("AI দিয়ে টপিক খসড়া তৈরি করুন")
+                                        }
+                                    }
+                                    is AiTaskState.Loading -> {
+                                        AiSuggestionSkeleton(rowCount = 3)
+                                    }
+                                    is AiTaskState.Error -> {
+                                        Text(
+                                            text = syllabusDraftState.message,
+                                            color = MaterialTheme.colorScheme.error,
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                        OutlinedButton(
+                                            onClick = {
+                                                viewModel.requestSyllabusAiDraft(
+                                                    selectedSubject,
+                                                    aiChapterHint.ifBlank { selectedChapter.titleBn },
+                                                    true,
                                                 )
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(d.titleBn, style = MaterialTheme.typography.labelLarge)
-                                                    if (d.subtopicsText.isNotBlank()) {
-                                                        Text(d.subtopicsText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            },
+                                            modifier = Modifier.minimumInteractiveComponentSize(),
+                                        ) {
+                                            Text("আবার চেষ্টা করুন")
+                                        }
+                                    }
+                                    is AiTaskState.Success -> {
+                                        syllabusDraftState.data.forEach { d ->
+                                            val rowShape = RoundedCornerShape(14.dp)
+                                            Surface(
+                                                shape = rowShape,
+                                                color = studyCardContainerColor(MaterialTheme.colorScheme.surface),
+                                                border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.outlineVariant),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .studyInteractiveSurface(
+                                                        shape = rowShape,
+                                                        onClick = { viewModel.toggleDraftItemSelection(selectedSubject.id, d.id) },
+                                                    ),
+                                            ) {
+                                                Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(10.dp)) {
+                                                    Checkbox(
+                                                        checked = d.isSelected,
+                                                        onCheckedChange = { viewModel.toggleDraftItemSelection(selectedSubject.id, d.id) },
+                                                    )
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(d.titleBn, style = MaterialTheme.typography.labelLarge)
+                                                        if (d.subtopicsText.isNotBlank()) {
+                                                            Text(
+                                                                text = d.subtopicsText,
+                                                                style = MaterialTheme.typography.bodySmall,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }
                                         }
-                                    }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                        OutlinedButton(onClick = { viewModel.clearSyllabusAiDraft() }, modifier = Modifier.weight(1f)) {
-                                            Text("বাতিল")
-                                        }
-                                        Button(
-                                            enabled = syllabusDraftState.data.any { it.isSelected },
-                                            onClick = { viewModel.approveAndSaveSyllabusDrafts(selectedSubject.id, selectedChapter.id) },
-                                            modifier = Modifier.weight(1f),
-                                        ) {
-                                            Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text("অনুমোদন ও সেভ")
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                            OutlinedButton(
+                                                onClick = { viewModel.clearSyllabusAiDraft() },
+                                                modifier = Modifier.weight(1f).minimumInteractiveComponentSize(),
+                                            ) {
+                                                Text("বাতিল")
+                                            }
+                                            Button(
+                                                enabled = syllabusDraftState.data.any { it.isSelected },
+                                                onClick = { viewModel.approveAndSaveSyllabusDrafts(selectedSubject.id, selectedChapter.id) },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .minimumInteractiveComponentSize()
+                                                    .pressScaleFeedback(),
+                                            ) {
+                                                Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("অনুমোদন ও সেভ")
+                                            }
                                         }
                                     }
                                 }
@@ -321,79 +347,85 @@ fun SyllabusScreen(
                         }
                     }
                 }
-            }
 
-            item(key = "syllabus_verify_filter", contentType = "filter_row") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    SyllabusVerifyFilter.entries.forEach { filter ->
-                        SelectableChoiceChip(
-                            label = filter.labelBn,
-                            selected = verifyFilter == filter,
-                            onClick = { verifyFilter = filter },
-                        )
-                    }
-                }
-            }
-
-            if (chapterTopics.isEmpty()) {
-                item(key = "syllabus_topics_empty", contentType = "empty") {
-                    EmptyStateCard(
-                        icon = Icons.Filled.ListAlt,
-                        title = "এই অধ্যায়ে টপিক পাওয়া যায়নি",
-                        subtitle = "ফিল্টার পরিবর্তন করুন অথবা নতুন টপিক যুক্ত করুন।",
+                item(key = "syllabus_verify_filter", contentType = "filter_row") {
+                    StudySegmentedPillBar(
+                        items = SyllabusVerifyFilter.entries,
+                        selectedItem = verifyFilter,
+                        labelProvider = { it.labelBn },
+                        onSelect = { verifyFilter = it },
                     )
                 }
-            } else {
-                items(
-                    items = chapterTopics,
-                    key = { it.id },
-                    contentType = { "syllabus_topic" },
-                ) { topic ->
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = studyCardContainerColor(MaterialTheme.colorScheme.surface),
-                        border = studyCardBorder(),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.Top,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.padding(12.dp),
+
+                if (chapterTopics.isEmpty()) {
+                    item(key = "syllabus_topics_empty", contentType = "empty") {
+                        EmptyStateCard(
+                            icon = Icons.AutoMirrored.Outlined.ListAlt,
+                            title = "এই অধ্যায়ে টপিক পাওয়া যায়নি",
+                            subtitle = "ফিল্টার পরিবর্তন করুন অথবা নতুন টপিক যুক্ত করুন।",
+                        )
+                    }
+                } else {
+                    items(
+                        items = chapterTopics,
+                        key = { it.id },
+                        contentType = { "syllabus_topic" },
+                    ) { topic ->
+                        StudyGlassCard(
+                            cornerRadius = 20.dp,
+                            elevatedDepth = false,
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            IconButton(
-                                onClick = { viewModel.toggleTopicCompleted(topic.id, !topic.isCompleted) },
-                                modifier = Modifier.minimumInteractiveComponentSize(),
+                            Row(
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(12.dp),
                             ) {
-                                Icon(
-                                    imageVector = if (topic.isCompleted) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
-                                    contentDescription = "সম্পন্ন অবস্থা",
-                                    tint = if (topic.isCompleted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
-                                Text(topic.titleBn, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
-                                if (topic.subtopicsText.isNotBlank()) {
-                                    Text(topic.subtopicsText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                IconButton(
+                                    onClick = { viewModel.toggleTopicCompleted(topic.id, !topic.isCompleted) },
+                                    modifier = Modifier.minimumInteractiveComponentSize(),
+                                ) {
+                                    Icon(
+                                        imageVector = if (topic.isCompleted) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                                        contentDescription = "সম্পন্ন অবস্থা",
+                                        tint = if (topic.isCompleted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    VerificationBadge(status = topic.verificationStatus)
-                                    TextButton(onClick = {
-                                        viewModel.markTopicVerified(topic.id, topic.verificationStatus != VerificationStatus.USER_VERIFIED)
-                                    }) {
-                                        Icon(Icons.Filled.Verified, contentDescription = null, modifier = Modifier.size(14.dp))
-                                        Spacer(Modifier.width(4.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
+                                    Text(topic.titleBn, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+                                    if (topic.subtopicsText.isNotBlank()) {
                                         Text(
-                                            if (topic.verificationStatus == VerificationStatus.USER_VERIFIED) "যাচাই বাতিল" else "যাচাই করুন",
-                                            style = MaterialTheme.typography.labelSmall,
+                                            text = topic.subtopicsText,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        VerificationBadge(status = topic.verificationStatus)
+                                        TextButton(
+                                            onClick = {
+                                                viewModel.markTopicVerified(
+                                                    topic.id,
+                                                    topic.verificationStatus != VerificationStatus.USER_VERIFIED,
+                                                )
+                                            },
+                                            modifier = Modifier.minimumInteractiveComponentSize(),
+                                        ) {
+                                            Icon(Icons.Outlined.Verified, contentDescription = null, modifier = Modifier.size(14.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(
+                                                if (topic.verificationStatus == VerificationStatus.USER_VERIFIED) "যাচাই বাতিল" else "যাচাই করুন",
+                                                style = MaterialTheme.typography.labelSmall,
+                                            )
+                                        }
+                                    }
                                 }
-                            }
-                            IconButton(
-                                onClick = { topicToDelete = topic },
-                                modifier = Modifier.minimumInteractiveComponentSize(),
-                            ) {
-                                Icon(Icons.Filled.DeleteOutline, contentDescription = "টপিক মুছুন", tint = MaterialTheme.colorScheme.error)
+                                IconButton(
+                                    onClick = { topicToDelete = topic },
+                                    modifier = Modifier.minimumInteractiveComponentSize(),
+                                ) {
+                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "টপিক মুছুন", tint = MaterialTheme.colorScheme.error)
+                                }
                             }
                         }
                     }

@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -19,13 +21,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BuildCircle
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.ManageAccounts
-import androidx.compose.material.icons.filled.Shop
-import androidx.compose.material.icons.filled.WarningAmber
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.outlined.BuildCircle
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ManageAccounts
+import androidx.compose.material.icons.outlined.Shop
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -42,13 +43,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.ui.designsystem.StudyGlassCard
+import com.example.ui.designsystem.StudyGlassDialogFrame
+import com.example.ui.designsystem.pressScaleFeedback
+import com.example.ui.designsystem.studyCardContainerColor
 import com.example.ui.theme.LocalStudySemanticColors
 import com.example.ui.theme.LocalStudyTextMerge
 import com.google.android.gms.common.ConnectionResult
@@ -78,221 +83,209 @@ fun SignInTroubleshootingDialog(
     if (!open) return
 
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
     val semantic = LocalStudySemanticColors.current
     val textMerge = LocalStudyTextMerge.current
 
     val diagnostics = remember(context) { collectSignInDiagnostics(context) }
     var copiedSha1 by remember { mutableStateOf(false) }
 
-    AlertDialog(
+    StudyGlassDialogFrame(
+        open = open,
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(24.dp),
+        title = "লগইন সমস্যা সমাধান (Troubleshooting)",
+        subtitle = "Play Services, SHA-1 ও Google অ্যাকাউন্ট যাচাই",
+        icon = Icons.Outlined.BuildCircle,
         modifier = Modifier.testTag("signin_troubleshooting_dialog"),
-        icon = {
-            Icon(
-                imageVector = Icons.Filled.BuildCircle,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-            )
-        },
-        title = {
-            Text(
-                text = "লগইন সমস্যা সমাধান (Troubleshooting)",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-            )
-        },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.verticalScroll(rememberScrollState()),
+        actions = {
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .pressScaleFeedback()
+                    .testTag("close_troubleshooting_button"),
             ) {
-                if (!lastErrorMessage.isNullOrBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = "সর্বশেষ ত্রুটি: $lastErrorMessage",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            textAlign = textMerge.bodyTextAlign,
-                            modifier = Modifier.padding(10.dp),
-                        )
-                    }
-                }
-
-                // Live Device & App Diagnostics Summary
+                Text("বুঝেছি")
+            }
+        },
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.verticalScroll(rememberScrollState()),
+        ) {
+            if (!lastErrorMessage.isNullOrBlank()) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.outlineVariant),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(12.dp),
-                    ) {
-                        Text(
-                            text = "ডিভাইস ও অ্যাপ ডায়াগনস্টিকস",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Text(
-                            text = "প্যাকেজ: ${diagnostics.packageName}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    Text(
+                        text = "সর্বশেষ ত্রুটি: $lastErrorMessage",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        textAlign = textMerge.bodyTextAlign,
+                        modifier = Modifier.padding(10.dp),
+                    )
+                }
+            }
 
-                        // Play Services live badge
+            StudyGlassCard(
+                cornerRadius = 18.dp,
+                baseColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.56f),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(12.dp),
+                ) {
+                    Text(
+                        text = "ডিভাইস ও অ্যাপ ডায়াগনস্টিকস",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = "প্যাকেজ: ${diagnostics.packageName}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (diagnostics.playServicesOk) Icons.Filled.CheckCircle else Icons.Outlined.WarningAmber,
+                            contentDescription = null,
+                            tint = if (diagnostics.playServicesOk) semantic.verifiedFg else MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = "Google Play Services: ${diagnostics.playServicesStatusLabel}",
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (diagnostics.playServicesOk) semantic.verifiedFg else MaterialTheme.colorScheme.error,
+                        )
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        val matchState = diagnostics.sha1MatchesExpected
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Icon(
-                                imageVector = if (diagnostics.playServicesOk) Icons.Filled.CheckCircle else Icons.Filled.WarningAmber,
+                                imageVector = if (matchState == true) Icons.Filled.CheckCircle else Icons.Outlined.WarningAmber,
                                 contentDescription = null,
-                                tint = if (diagnostics.playServicesOk) semantic.verifiedFg else MaterialTheme.colorScheme.error,
+                                tint = when (matchState) {
+                                    true -> semantic.verifiedFg
+                                    false -> MaterialTheme.colorScheme.error
+                                    null -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                                 modifier = Modifier.size(16.dp),
                             )
                             Text(
-                                text = "Google Play Services: ${diagnostics.playServicesStatusLabel}",
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = if (diagnostics.playServicesOk) semantic.verifiedFg else MaterialTheme.colorScheme.error,
+                                text = when (matchState) {
+                                    true -> "ইনস্টলকৃত APK SHA-1 Firebase কনফিগের সাথে মিলছে ✓"
+                                    false -> "ইনস্টলকৃত APK SHA-1 Firebase কনফিগের সাথে মিলছে না ⚠️"
+                                    null -> "APK SHA-1 পাওয়া যায়নি"
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = when (matchState) {
+                                    true -> semantic.verifiedFg
+                                    false -> MaterialTheme.colorScheme.error
+                                    null -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                             )
                         }
 
-                        // Installed APK SHA-1 check
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            val matchState = diagnostics.sha1MatchesExpected
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        if (!diagnostics.installedSha1.isNullOrBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = studyCardContainerColor(MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Icon(
-                                    imageVector = if (matchState == true) Icons.Filled.CheckCircle else Icons.Filled.WarningAmber,
-                                    contentDescription = null,
-                                    tint = when (matchState) {
-                                        true -> semantic.verifiedFg
-                                        false -> MaterialTheme.colorScheme.error
-                                        null -> MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = when (matchState) {
-                                        true -> "ইনস্টলকৃত APK SHA-1 Firebase কনফিগের সাথে মিলছে ✓"
-                                        false -> "ইনস্টলকৃত APK SHA-1 Firebase কনফিগের সাথে মিলছে না ⚠️"
-                                        null -> "APK SHA-1 পাওয়া যায়নি"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = when (matchState) {
-                                        true -> semantic.verifiedFg
-                                        false -> MaterialTheme.colorScheme.error
-                                        null -> MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                )
-                            }
-
-                            if (!diagnostics.installedSha1.isNullOrBlank()) {
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = MaterialTheme.colorScheme.surface,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                    modifier = Modifier.fillMaxWidth(),
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.padding(10.dp),
                                 ) {
-                                    Column(
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                                        modifier = Modifier.padding(8.dp),
+                                    Text(
+                                        text = "এই APK-এর SHA-1:",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = diagnostics.installedSha1,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight.Medium,
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    TextButton(
+                                        onClick = {
+                                            context.getSystemService(ClipboardManager::class.java)
+                                                ?.setPrimaryClip(
+                                                    ClipData.newPlainText("APK SHA-1", diagnostics.installedSha1),
+                                                )
+                                            copiedSha1 = true
+                                        },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .pressScaleFeedback()
+                                            .testTag("copy_sha1_button"),
                                     ) {
-                                        Text(
-                                            text = "এই APK-এর SHA-1:",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        Icon(
+                                            imageVector = Icons.Outlined.ContentCopy,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(14.dp),
                                         )
-                                        Text(
-                                            text = diagnostics.installedSha1,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFamily = FontFamily.Monospace,
-                                                fontWeight = FontWeight.Medium,
-                                            ),
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                        TextButton(
-                                            onClick = {
-                                                clipboard.setText(AnnotatedString(diagnostics.installedSha1))
-                                                copiedSha1 = true
-                                            },
-                                            modifier = Modifier
-                                                .minimumInteractiveComponentSize()
-                                                .testTag("copy_sha1_button"),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Filled.ContentCopy,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(14.dp),
-                                            )
-                                            Spacer(Modifier.width(4.dp))
-                                            Text(if (copiedSha1) "SHA-1 কপি হয়েছে ✓" else "SHA-1 কপি করুন")
-                                        }
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(if (copiedSha1) "SHA-1 কপি হয়েছে ✓" else "SHA-1 কপি করুন")
                                     }
                                 }
                             }
                         }
                     }
                 }
-
-                // Step-by-step instructions
-                TroubleshootingStepCard(
-                    stepNumber = "১",
-                    title = "রিলিজ কীস্টোর / APK-এর SHA-1 বের করুন",
-                    body = "নিজস্ব রিলিজ কীস্টোর দিয়ে বিল্ড করলে টার্মিনালে নিচের কমান্ড চালিয়ে SHA-1 দেখুন অথবা উপরের 'এই APK-এর SHA-1' কপি করুন। Play Store-এ আপলোড করা থাকলে Play Console → Setup → App integrity → App signing থেকে App signing key-এর SHA-1 নিন।\n\nকমান্ড:\nkeytool -list -v -keystore release.jks -alias <key-alias>",
-                    bodyAlign = textMerge.bodyTextAlign,
-                )
-
-                TroubleshootingStepCard(
-                    stepNumber = "২",
-                    title = "Firebase Console-এ SHA-1 মিলিয়ে দেখুন",
-                    body = "Firebase Console → প্রজেক্ট সেটিংস (⚙️) → Your apps → '${diagnostics.packageName}'-এ যান। নিচে 'SHA certificate fingerprints' তালিকায় আপনার রিলিজ SHA-1 ও SHA-256 আছে কিনা দেখুন। না থাকলে 'Add fingerprint'-এ যোগ করে নতুন google-services.json ডাউনলোড ও অ্যাপ পুনরায় বিল্ড করুন।",
-                    bodyAlign = textMerge.bodyTextAlign,
-                )
-
-                TroubleshootingStepCard(
-                    stepNumber = "৩",
-                    title = "Google Play Services যাচাই ও আপডেট করুন",
-                    body = "ডিভাইসে পুরোনো বা নিষ্ক্রিয় Google Play Services থাকলে Credential Manager ক্রেডেনশিয়াল খুঁজে পায় না। Play Store থেকে Google Play Services আপডেট আছে কিনা দেখুন এবং প্রয়োজনে অ্যাপের ক্যাশ পরিষ্কার করে আবার চেষ্টা করুন।",
-                    bodyAlign = textMerge.bodyTextAlign,
-                    actionLabel = "Play Services দেখুন",
-                    actionIcon = Icons.Filled.Shop,
-                    actionTestTag = "open_play_services_button",
-                    onActionClick = { openPlayServicesInStore(context) },
-                )
-
-                TroubleshootingStepCard(
-                    stepNumber = "৪",
-                    title = "ফোনের Google অ্যাকাউন্ট ও Credential সেবা দেখুন",
-                    body = "ফোনের Settings → Google / Passwords & accounts-এ অন্তত একটি সক্রিয় Google অ্যাকাউন্ট সিঙ্ক করা আছে কিনা নিশ্চিত করুন এবং 'Google' যেন Preferred credential / autofill service হিসেবে চালু থাকে। একই ডিভাইসে পুরোনো ভিন্ন কীস্টোরে সাইন করা APK থাকলে আগে সেটি আনইনস্টল করুন।",
-                    bodyAlign = textMerge.bodyTextAlign,
-                    actionLabel = "অ্যাকাউন্ট সেটিংস খুলুন",
-                    actionIcon = Icons.Filled.ManageAccounts,
-                    actionTestTag = "open_account_settings_button",
-                    onActionClick = { openAccountSettings(context) },
-                )
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = onDismiss,
-                modifier = Modifier.testTag("close_troubleshooting_button"),
-            ) {
-                Text("বুঝেছি")
-            }
-        },
-    )
+
+            TroubleshootingStepCard(
+                stepNumber = "১",
+                title = "রিলিজ কীস্টোর / APK-এর SHA-1 বের করুন",
+                body = "নিজস্ব রিলিজ কীস্টোর দিয়ে বিল্ড করলে টার্মিনালে নিচের কমান্ড চালিয়ে SHA-1 দেখুন অথবা উপরের 'এই APK-এর SHA-1' কপি করুন। Play Store-এ আপলোড করা থাকলে Play Console → Setup → App integrity → App signing থেকে App signing key-এর SHA-1 নিন।\n\nকমান্ড:\nkeytool -list -v -keystore release.jks -alias <key-alias>",
+                bodyAlign = textMerge.bodyTextAlign,
+            )
+
+            TroubleshootingStepCard(
+                stepNumber = "২",
+                title = "Firebase Console-এ SHA-1 মিলিয়ে দেখুন",
+                body = "Firebase Console → প্রজেক্ট সেটিংস (⚙️) → Your apps → '${diagnostics.packageName}'-এ যান। নিচে 'SHA certificate fingerprints' তালিকায় আপনার রিলিজ SHA-1 ও SHA-256 আছে কিনা দেখুন। না থাকলে 'Add fingerprint'-এ যোগ করে নতুন google-services.json ডাউনলোড ও অ্যাপ পুনরায় বিল্ড করুন।",
+                bodyAlign = textMerge.bodyTextAlign,
+            )
+
+            TroubleshootingStepCard(
+                stepNumber = "৩",
+                title = "Google Play Services যাচাই ও আপডেট করুন",
+                body = "ডিভাইসে পুরোনো বা নিষ্ক্রিয় Google Play Services থাকলে Credential Manager ক্রেডেনশিয়াল খুঁজে পায় না। Play Store থেকে Google Play Services আপডেট আছে কিনা দেখুন এবং প্রয়োজনে অ্যাপের ক্যাশ পরিষ্কার করে আবার চেষ্টা করুন।",
+                bodyAlign = textMerge.bodyTextAlign,
+                actionLabel = "Play Services দেখুন",
+                actionIcon = Icons.Outlined.Shop,
+                actionTestTag = "open_play_services_button",
+                onActionClick = { openPlayServicesInStore(context) },
+            )
+
+            TroubleshootingStepCard(
+                stepNumber = "৪",
+                title = "ফোনের Google অ্যাকাউন্ট ও Credential সেবা দেখুন",
+                body = "ফোনের Settings → Google / Passwords & accounts-এ অন্তত একটি সক্রিয় Google অ্যাকাউন্ট সিঙ্ক করা আছে কিনা নিশ্চিত করুন এবং 'Google' যেন Preferred credential / autofill service হিসেবে চালু থাকে। একই ডিভাইসে পুরোনো ভিন্ন কীস্টোরে সাইন করা APK থাকলে আগে সেটি আনইনস্টল করুন।",
+                bodyAlign = textMerge.bodyTextAlign,
+                actionLabel = "অ্যাকাউন্ট সেটিংস খুলুন",
+                actionIcon = Icons.Outlined.ManageAccounts,
+                actionTestTag = "open_account_settings_button",
+                onActionClick = { openAccountSettings(context) },
+            )
+        }
+    }
 }
 
 @Composable
@@ -300,17 +293,14 @@ private fun TroubleshootingStepCard(
     stepNumber: String,
     title: String,
     body: String,
-    bodyAlign: androidx.compose.ui.text.style.TextAlign,
+    bodyAlign: TextAlign,
     actionLabel: String? = null,
-    actionIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    actionIcon: ImageVector? = null,
     actionTestTag: String? = null,
     onActionClick: (() -> Unit)? = null,
 ) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.outlineVariant),
+    StudyGlassCard(
+        cornerRadius = 18.dp,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -349,9 +339,11 @@ private fun TroubleshootingStepCard(
             if (actionLabel != null && onActionClick != null) {
                 OutlinedButton(
                     onClick = onActionClick,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .minimumInteractiveComponentSize()
+                        .pressScaleFeedback()
                         .then(if (actionTestTag != null) Modifier.testTag(actionTestTag) else Modifier),
                 ) {
                     if (actionIcon != null) {

@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -12,28 +11,25 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.MenuBook
-import androidx.compose.material.icons.filled.Quiz
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.outlined.Quiz
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -43,11 +39,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.GuidanceEngine
 import com.example.domain.AiSuggestionSurface
@@ -57,16 +50,21 @@ import com.example.ui.StudyHubUiState
 import com.example.ui.StudyHubViewModel
 import com.example.ui.components.AiSuggestionButton
 import com.example.ui.components.AiSuggestionPreviewCard
+import com.example.ui.components.AiSuggestionSkeleton
 import com.example.ui.components.AuthErrorBanner
 import com.example.ui.components.BackNavigationButton
+import com.example.ui.components.ChapterListSkeleton
 import com.example.ui.components.ConfirmDestructiveDialog
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.InfoIconButton
-import com.example.ui.components.SelectableChoiceChip
 import com.example.ui.components.StudyInfoDialog
-import com.example.ui.components.studyCardColors
-import com.example.ui.components.studyCardContainerColor
-import com.example.ui.components.studyCardGlow
+import com.example.ui.designsystem.SelectableChoiceChip
+import com.example.ui.designsystem.StudyGlassCard
+import com.example.ui.designsystem.StudyModernTopBar
+import com.example.ui.designsystem.StudySegmentedPillBar
+import com.example.ui.designsystem.pressScaleFeedback
+import com.example.ui.designsystem.studyCardContainerColor
+import com.example.ui.designsystem.studyInteractiveSurface
 import com.example.ui.theme.LocalStudyTextMerge
 
 private enum class PracticeQuestionFilter(val labelBn: String) {
@@ -84,7 +82,6 @@ fun ChapterPracticeScreen(
     onOpenRevisionQuiz: (Long, Long) -> Unit,
     onOpenAiSettings: () -> Unit,
 ) {
-    val context = LocalContext.current
     val details = remember(uiState.chapters, uiState.subjects, uiState.topics, chapterId) {
         viewModel.getChapterDetails(chapterId)
     }
@@ -122,50 +119,32 @@ fun ChapterPracticeScreen(
     val textMerge = LocalStudyTextMerge.current
 
     LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 36.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 36.dp),
         verticalArrangement = Arrangement.spacedBy(textMerge.cardSpacing),
         modifier = Modifier
             .fillMaxSize()
-            .statusBarsPadding()
             .navigationBarsPadding()
             .testTag("chapter_practice_screen"),
     ) {
         item(key = "practice_header", contentType = "header") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    BackNavigationButton(onClick = onBack)
-                    Column(modifier = Modifier.padding(start = 4.dp)) {
-                        Text(
-                            text = "অধ্যায় অনুশীলন ও কুইজ",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
-                        if (details != null) {
-                            Text(
-                                text = "অধ্যায় ${GuidanceEngine.toBanglaDigits(details.chapter.chapterNumber)}: ${details.chapter.titleBn}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-                InfoIconButton(onClick = { showInfoDialog = true })
-            }
+            StudyModernTopBar(
+                title = "অধ্যায় অনুশীলন ও কুইজ",
+                subtitle = details?.let {
+                    "অধ্যায় ${GuidanceEngine.toBanglaDigits(it.chapter.chapterNumber)}: ${it.chapter.titleBn}"
+                },
+                leading = { BackNavigationButton(onClick = onBack) },
+                trailing = { InfoIconButton(onClick = { showInfoDialog = true }) },
+            )
         }
 
-        if (details == null) {
+        if (!uiState.isSeeded && details == null) {
+            item(key = "practice_skeleton", contentType = "skeleton") {
+                ChapterListSkeleton()
+            }
+        } else if (details == null) {
             item(key = "practice_missing", contentType = "empty") {
                 EmptyStateCard(
-                    icon = Icons.Filled.MenuBook,
+                    icon = Icons.Outlined.MenuBook,
                     title = "অধ্যায়টি পাওয়া যায়নি",
                     subtitle = "দয়া করে পূর্ববর্তী স্ক্রিনে ফিরে যান।",
                 )
@@ -173,47 +152,48 @@ fun ChapterPracticeScreen(
         } else {
             item(key = "practice_mode_and_ai", contentType = "mode_ai") {
                 val practiceSugState = uiState.suggestionStateFor(AiSuggestionSurface.PRACTICE, scopeId = chapterId)
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        SelectableChoiceChip(
-                            label = "ফ্ল্যাশকার্ড (${GuidanceEngine.toBanglaDigits(flashcards.size)})",
-                            selected = activeMode == 0,
-                            onClick = { activeMode = 0 },
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StudySegmentedPillBar(
+                        items = listOf(0, 1),
+                        selectedItem = activeMode,
+                        labelProvider = { idx ->
+                            if (idx == 0) {
+                                "ফ্ল্যাশকার্ড (${GuidanceEngine.toBanglaDigits(flashcards.size)})"
+                            } else {
+                                "MCQ ও CQ (${GuidanceEngine.toBanglaDigits(questions.size)})"
+                            }
+                        },
+                        onSelect = { activeMode = it },
+                        testTagProvider = { idx ->
+                            if (idx == 0) "practice_tab_flashcards" else "practice_tab_questions"
+                        },
+                    )
+                    StudyGlassCard(cornerRadius = 20.dp) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             modifier = Modifier
-                                .weight(1f)
-                                .testTag("practice_tab_flashcards"),
-                        )
-                        SelectableChoiceChip(
-                            label = "MCQ ও সৃজনশীল (${GuidanceEngine.toBanglaDigits(questions.size)})",
-                            selected = activeMode == 1,
-                            onClick = { activeMode = 1 },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("practice_tab_questions"),
-                        )
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = "অধ্যায়ের অনুশীলন কার্ড ও প্রশ্নের ঘাটতি যাচাই করুন",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                        )
-                        AiSuggestionButton(
-                            label = "AI Suggestion",
-                            isLoading = practiceSugState is AiTaskState.Loading,
-                            onClick = {
-                                viewModel.requestContextualAiSuggestions(
-                                    surface = AiSuggestionSurface.PRACTICE,
-                                    scopeId = chapterId,
-                                )
-                            },
-                            testTag = "chapter_practice_ai_suggestion_button",
-                        )
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                        ) {
+                            Text(
+                                text = "অনুশীলন কার্ড ও প্রশ্নের ঘাটতি যাচাই করুন",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                            AiSuggestionButton(
+                                label = "AI Suggestion",
+                                isLoading = practiceSugState is AiTaskState.Loading,
+                                onClick = {
+                                    viewModel.requestContextualAiSuggestions(
+                                        surface = AiSuggestionSurface.PRACTICE,
+                                        scopeId = chapterId,
+                                    )
+                                },
+                                testTag = "chapter_practice_ai_suggestion_button",
+                            )
+                        }
                     }
                     AiSuggestionPreviewCard(
                         state = practiceSugState,
@@ -242,9 +222,11 @@ fun ChapterPracticeScreen(
                             onClick = { showAddFlashcard = true },
                             modifier = Modifier
                                 .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .pressScaleFeedback()
                                 .testTag("add_flashcard_button"),
                         ) {
-                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("নতুন কার্ড")
                         }
@@ -258,9 +240,11 @@ fun ChapterPracticeScreen(
                             },
                             modifier = Modifier
                                 .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .pressScaleFeedback()
                                 .testTag("generate_ai_flashcards_button"),
                         ) {
-                            Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(if (uiState.aiModeStatus.isAiActive) "AI ফ্ল্যাশকার্ড" else "AI সক্রিয় করুন")
                         }
@@ -278,15 +262,19 @@ fun ChapterPracticeScreen(
                 when (flashcardDraftState) {
                     is AiTaskState.Loading -> {
                         item(key = "flashcard_ai_loading", contentType = "loading") {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                Text("AI ফ্ল্যাশকার্ড তৈরি হচ্ছে...", style = MaterialTheme.typography.bodySmall)
-                            }
+                            AiSuggestionSkeleton(rowCount = 3)
                         }
                     }
                     is AiTaskState.Error -> {
                         item(key = "flashcard_ai_error", contentType = "error") {
-                            Text(flashcardDraftState.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                            StudyGlassCard(baseColor = MaterialTheme.colorScheme.errorContainer) {
+                                Text(
+                                    text = flashcardDraftState.message,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(14.dp),
+                                )
+                            }
                         }
                     }
                     is AiTaskState.Success -> {
@@ -294,13 +282,10 @@ fun ChapterPracticeScreen(
                             val hasSelectedDraft = remember(flashcardDraftState.data) {
                                 flashcardDraftState.data.any { it.isSelected }
                             }
-                            Card(
-                                shape = RoundedCornerShape(18.dp),
-                                colors = studyCardColors(),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .studyCardGlow(18.dp),
+                            StudyGlassCard(
+                                cornerRadius = 22.dp,
+                                elevatedDepth = true,
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Column(
                                     verticalArrangement = Arrangement.spacedBy(textMerge.sectionSpacing),
@@ -312,14 +297,17 @@ fun ChapterPracticeScreen(
                                         color = MaterialTheme.colorScheme.primary,
                                     )
                                     flashcardDraftState.data.forEach { d ->
+                                        val rowShape = RoundedCornerShape(14.dp)
                                         Surface(
-                                            shape = RoundedCornerShape(12.dp),
+                                            shape = rowShape,
                                             color = studyCardContainerColor(MaterialTheme.colorScheme.surface),
                                             border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.outlineVariant),
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .clickable { viewModel.toggleFlashcardDraftSelection(chapterId, d.id) },
+                                                .studyInteractiveSurface(
+                                                    shape = rowShape,
+                                                    onClick = { viewModel.toggleFlashcardDraftSelection(chapterId, d.id) },
+                                                ),
                                         ) {
                                             Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(10.dp)) {
                                                 Checkbox(
@@ -334,15 +322,21 @@ fun ChapterPracticeScreen(
                                         }
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                        OutlinedButton(onClick = { viewModel.clearFlashcardDrafts() }, modifier = Modifier.weight(1f)) {
+                                        OutlinedButton(
+                                            onClick = { viewModel.clearFlashcardDrafts() },
+                                            modifier = Modifier.weight(1f).minimumInteractiveComponentSize(),
+                                        ) {
                                             Text("বাতিল")
                                         }
                                         Button(
                                             enabled = hasSelectedDraft,
                                             onClick = { viewModel.approveFlashcardDrafts(chapterId) },
-                                            modifier = Modifier.weight(1f),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .minimumInteractiveComponentSize()
+                                                .pressScaleFeedback(enabled = hasSelectedDraft),
                                         ) {
-                                            Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(4.dp))
                                             Text("সংরক্ষণ করুন")
                                         }
@@ -357,7 +351,7 @@ fun ChapterPracticeScreen(
                 if (flashcards.isEmpty()) {
                     item(key = "flashcards_empty", contentType = "empty") {
                         EmptyStateCard(
-                            icon = Icons.Filled.Layers,
+                            icon = Icons.Outlined.Layers,
                             title = "কোনো ফ্ল্যাশকার্ড নেই",
                             subtitle = "'নতুন কার্ড' অথবা 'AI ফ্ল্যাশকার্ড' বাটনে ট্যাপ করে অনুশীলন শুরু করুন।",
                         )
@@ -390,17 +384,23 @@ fun ChapterPracticeScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             OutlinedButton(
                                 onClick = { showAddQuestion = true },
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .pressScaleFeedback(),
                             ) {
-                                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("প্রশ্ন যোগ")
                             }
                             Button(
                                 onClick = { onOpenRevisionQuiz(details.subject.id, chapterId) },
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .pressScaleFeedback(),
                             ) {
-                                Icon(Icons.Filled.Quiz, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Outlined.Quiz, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("কুইজ শুরু")
                             }
@@ -414,9 +414,12 @@ fun ChapterPracticeScreen(
                                         onOpenAiSettings()
                                     }
                                 },
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .pressScaleFeedback(),
                             ) {
-                                Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("AI MCQ খসড়া")
                             }
@@ -428,9 +431,12 @@ fun ChapterPracticeScreen(
                                         onOpenAiSettings()
                                     }
                                 },
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .pressScaleFeedback(),
                             ) {
-                                Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("AI CQ খসড়া")
                             }
@@ -441,15 +447,19 @@ fun ChapterPracticeScreen(
                 when (practiceDraftState) {
                     is AiTaskState.Loading -> {
                         item(key = "question_ai_loading", contentType = "loading") {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                Text("AI প্রশ্ন খসড়া তৈরি হচ্ছে...", style = MaterialTheme.typography.bodySmall)
-                            }
+                            AiSuggestionSkeleton(rowCount = 3)
                         }
                     }
                     is AiTaskState.Error -> {
                         item(key = "question_ai_error", contentType = "error") {
-                            Text(practiceDraftState.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                            StudyGlassCard(baseColor = MaterialTheme.colorScheme.errorContainer) {
+                                Text(
+                                    text = practiceDraftState.message,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(14.dp),
+                                )
+                            }
                         }
                     }
                     is AiTaskState.Success -> {
@@ -457,13 +467,10 @@ fun ChapterPracticeScreen(
                             val hasSelectedDraft = remember(practiceDraftState.data) {
                                 practiceDraftState.data.any { it.isSelected }
                             }
-                            Card(
-                                shape = RoundedCornerShape(18.dp),
-                                colors = studyCardColors(),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .studyCardGlow(18.dp),
+                            StudyGlassCard(
+                                cornerRadius = 22.dp,
+                                elevatedDepth = true,
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Column(
                                     verticalArrangement = Arrangement.spacedBy(textMerge.sectionSpacing),
@@ -475,14 +482,17 @@ fun ChapterPracticeScreen(
                                         color = MaterialTheme.colorScheme.primary,
                                     )
                                     practiceDraftState.data.forEach { d ->
+                                        val rowShape = RoundedCornerShape(14.dp)
                                         Surface(
-                                            shape = RoundedCornerShape(12.dp),
+                                            shape = rowShape,
                                             color = studyCardContainerColor(MaterialTheme.colorScheme.surface),
                                             border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.outlineVariant),
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .clickable { viewModel.togglePracticeDraftSelection(chapterId, d.id) },
+                                                .studyInteractiveSurface(
+                                                    shape = rowShape,
+                                                    onClick = { viewModel.togglePracticeDraftSelection(chapterId, d.id) },
+                                                ),
                                         ) {
                                             Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(10.dp)) {
                                                 Checkbox(
@@ -509,13 +519,16 @@ fun ChapterPracticeScreen(
                                         }
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                        OutlinedButton(onClick = { viewModel.clearPracticeDrafts() }, modifier = Modifier.weight(1f)) {
+                                        OutlinedButton(
+                                            onClick = { viewModel.clearPracticeDrafts() },
+                                            modifier = Modifier.weight(1f).minimumInteractiveComponentSize(),
+                                        ) {
                                             Text("বাতিল")
                                         }
                                         Button(
                                             enabled = hasSelectedDraft,
                                             onClick = { viewModel.approvePracticeDrafts(chapterId) },
-                                            modifier = Modifier.weight(1f),
+                                            modifier = Modifier.weight(1f).minimumInteractiveComponentSize(),
                                         ) {
                                             Text("অনুমোদন ও সেভ")
                                         }
@@ -530,7 +543,7 @@ fun ChapterPracticeScreen(
                 if (filteredQuestions.isEmpty()) {
                     item(key = "questions_empty", contentType = "empty") {
                         EmptyStateCard(
-                            icon = Icons.Filled.Quiz,
+                            icon = Icons.Outlined.Quiz,
                             title = "কোনো প্রশ্ন যোগ করা নেই",
                             subtitle = "'প্রশ্ন যোগ' বাটনে চাপ দিয়ে নিজে প্রশ্ন যুক্ত করুন অথবা AI খসড়া তৈরি করুন।",
                         )

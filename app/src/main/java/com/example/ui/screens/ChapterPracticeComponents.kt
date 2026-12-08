@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -7,37 +8,30 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Flip
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Flip
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,14 +44,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.local.FlashcardEntity
 import com.example.data.local.PracticeQuestionEntity
-import com.example.domain.QuestionType
-import com.example.ui.components.SelectableChoiceChip
 import com.example.ui.components.VerificationBadge
-import com.example.ui.components.studyCardBorder
-import com.example.ui.components.studyCardColors
-import com.example.ui.components.studyCardContainerColor
-import com.example.ui.components.studyCardGlow
+import com.example.ui.designsystem.StudyGlassCard
+import com.example.ui.designsystem.pressScaleFeedback
+import com.example.ui.designsystem.studyCardContainerColor
+import com.example.ui.designsystem.studyCollapseTransition
+import com.example.ui.designsystem.studyExpandTransition
+import com.example.ui.designsystem.studyInteractiveSurface
 import com.example.ui.theme.LocalStudySemanticColors
+import com.example.ui.theme.LocalStudyTextMerge
 
 @Composable
 fun FlippableFlashcardCard(
@@ -68,27 +63,24 @@ fun FlippableFlashcardCard(
 ) {
     var flipped by remember(card.id) { mutableStateOf(false) }
     val semantic = LocalStudySemanticColors.current
+    val textMerge = LocalStudyTextMerge.current
     val (masteryLabel, masteryBg, masteryFg) = when (card.masteryLevel) {
         2 -> Triple("আয়ত্ত", semantic.verifiedBg, semantic.verifiedFg)
         1 -> Triple("চর্চিত", semantic.aiBg, semantic.aiFg)
         else -> Triple("নতুন / কঠিন", semantic.unverifiedBg, semantic.unverifiedFg)
     }
 
-    Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = studyCardColors(),
-        border = studyCardBorder(),
+    StudyGlassCard(
+        cornerRadius = 22.dp,
+        elevatedDepth = false,
+        onClick = { flipped = !flipped },
         modifier = modifier
             .fillMaxWidth()
-            .studyCardGlow(18.dp)
             .testTag("flashcard_card_${card.id}"),
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { flipped = !flipped }
-                .padding(16.dp),
+            modifier = Modifier.padding(textMerge.cardPadding),
         ) {
             Row(
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -99,12 +91,12 @@ fun FlippableFlashcardCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Surface(color = masteryBg, shape = RoundedCornerShape(8.dp)) {
+                    Surface(color = masteryBg, shape = CircleShape) {
                         Text(
                             text = masteryLabel,
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = masteryFg,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                         )
                     }
                     VerificationBadge(status = card.verificationStatus)
@@ -114,7 +106,7 @@ fun FlippableFlashcardCard(
                     modifier = Modifier.minimumInteractiveComponentSize(),
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.DeleteOutline,
+                        imageVector = Icons.Outlined.DeleteOutline,
                         contentDescription = "কার্ড মুছুন",
                         tint = MaterialTheme.colorScheme.error,
                     )
@@ -122,12 +114,18 @@ fun FlippableFlashcardCard(
             }
 
             Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = if (flipped) {
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                } else {
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                },
+                shape = RoundedCornerShape(16.dp),
+                color = studyCardContainerColor(
+                    if (flipped) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.52f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.56f)
+                    },
+                ),
+                border = BorderStroke(
+                    0.85.dp,
+                    if (flipped) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f) else MaterialTheme.colorScheme.outlineVariant,
+                ),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
@@ -139,14 +137,14 @@ fun FlippableFlashcardCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Flip,
+                            imageVector = Icons.Outlined.Flip,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(16.dp),
                         )
                         Text(
                             text = if (flipped) "উত্তর / ব্যাখ্যা (উল্টাতে ট্যাপ করুন)" else "ধারণা / প্রশ্ন (উত্তর দেখতে ট্যাপ করুন)",
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }
@@ -154,6 +152,7 @@ fun FlippableFlashcardCard(
                         text = if (flipped) card.backText else card.frontText,
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                         color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = textMerge.bodyTextAlign,
                     )
                 }
             }
@@ -164,17 +163,23 @@ fun FlippableFlashcardCard(
             ) {
                 OutlinedButton(
                     onClick = { onMastery(0) },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .pressScaleFeedback(),
                 ) {
-                    Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("পুনরায় দেখব")
                 }
                 Button(
                     onClick = { onMastery(2) },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .pressScaleFeedback(),
                 ) {
-                    Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("মনে আছে")
                 }
@@ -194,6 +199,7 @@ fun PracticeMcqCard(
     modifier: Modifier = Modifier,
 ) {
     val semantic = LocalStudySemanticColors.current
+    val textMerge = LocalStudyTextMerge.current
     val options = remember(question) {
         listOf(
             "A" to question.optionA,
@@ -205,18 +211,16 @@ fun PracticeMcqCard(
     val hasAnswered = selectedOption != null
     val normalizedCorrect = question.correctAnswer.trim().uppercase()
 
-    Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = studyCardColors(),
-        border = studyCardBorder(),
+    StudyGlassCard(
+        cornerRadius = 22.dp,
+        elevatedDepth = false,
         modifier = modifier
             .fillMaxWidth()
-            .studyCardGlow(18.dp)
             .testTag("mcq_card_${question.id}"),
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(textMerge.cardPadding),
         ) {
             Row(
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -226,23 +230,23 @@ fun PracticeMcqCard(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Surface(
                         color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = RoundedCornerShape(8.dp),
+                        shape = CircleShape,
                     ) {
                         Text(
                             text = "MCQ",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                         )
                     }
                     VerificationBadge(status = question.verificationStatus)
                     if (question.needsRevision) {
-                        Surface(color = semantic.unverifiedBg, shape = RoundedCornerShape(8.dp)) {
+                        Surface(color = semantic.unverifiedBg, shape = CircleShape) {
                             Text(
                                 text = "রিভিশন",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = semantic.unverifiedFg,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             )
                         }
                     }
@@ -250,14 +254,14 @@ fun PracticeMcqCard(
                 Row {
                     IconButton(onClick = onToggleBookmark, modifier = Modifier.minimumInteractiveComponentSize()) {
                         Icon(
-                            imageVector = if (question.isBookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                            imageVector = if (question.isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
                             contentDescription = "প্রশ্ন বুকমার্ক",
                             tint = if (question.isBookmarked) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     IconButton(onClick = onDelete, modifier = Modifier.minimumInteractiveComponentSize()) {
                         Icon(
-                            imageVector = Icons.Filled.DeleteOutline,
+                            imageVector = Icons.Outlined.DeleteOutline,
                             contentDescription = "প্রশ্ন মুছুন",
                             tint = MaterialTheme.colorScheme.error,
                         )
@@ -275,10 +279,10 @@ fun PracticeMcqCard(
                 val isSelected = selectedOption == letter
                 val isCorrect = normalizedCorrect == letter || normalizedCorrect == optText.trim().uppercase()
                 val bg = when {
-                    !hasAnswered -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                    !hasAnswered -> studyCardContainerColor(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f))
                     isCorrect -> semantic.verifiedBg
                     isSelected && !isCorrect -> MaterialTheme.colorScheme.errorContainer
-                    else -> MaterialTheme.colorScheme.surface
+                    else -> studyCardContainerColor(MaterialTheme.colorScheme.surface)
                 }
                 val fg = when {
                     !hasAnswered -> MaterialTheme.colorScheme.onSurface
@@ -293,15 +297,15 @@ fun PracticeMcqCard(
                     else -> MaterialTheme.colorScheme.outlineVariant
                 }
 
+                val shape = RoundedCornerShape(14.dp)
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = shape,
                     color = bg,
                     border = BorderStroke(0.85.dp, border),
                     modifier = Modifier
                         .fillMaxWidth()
                         .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onSelectOption(letter) }
+                        .studyInteractiveSurface(shape = shape, onClick = { onSelectOption(letter) })
                         .testTag("mcq_option_${question.id}_$letter"),
                 ) {
                     Text(
@@ -315,10 +319,14 @@ fun PracticeMcqCard(
                 }
             }
 
-            if (hasAnswered) {
+            AnimatedVisibility(
+                visible = hasAnswered,
+                enter = studyExpandTransition(),
+                exit = studyCollapseTransition(),
+            ) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                    shape = RoundedCornerShape(14.dp),
+                    color = studyCardContainerColor(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
@@ -335,6 +343,7 @@ fun PracticeMcqCard(
                                 text = question.explanationText,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = textMerge.bodyTextAlign,
                             )
                         }
                     }
@@ -345,7 +354,10 @@ fun PracticeMcqCard(
                 horizontalArrangement = Arrangement.End,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                TextButton(onClick = onToggleRevision) {
+                TextButton(
+                    onClick = onToggleRevision,
+                    modifier = Modifier.minimumInteractiveComponentSize(),
+                ) {
                     Text(
                         if (question.needsRevision) "রিভিশন তালিকা থেকে সরান" else "রিভিশনে রাখুন",
                         style = MaterialTheme.typography.labelSmall,
@@ -365,19 +377,18 @@ fun PracticeCqCard(
     modifier: Modifier = Modifier,
 ) {
     var expanded by remember(question.id) { mutableStateOf(false) }
+    val textMerge = LocalStudyTextMerge.current
 
-    Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = studyCardColors(),
-        border = studyCardBorder(),
+    StudyGlassCard(
+        cornerRadius = 22.dp,
+        elevatedDepth = false,
         modifier = modifier
             .fillMaxWidth()
-            .studyCardGlow(18.dp)
             .testTag("cq_card_${question.id}"),
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(textMerge.cardPadding),
         ) {
             Row(
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -387,13 +398,13 @@ fun PracticeCqCard(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Surface(
                         color = MaterialTheme.colorScheme.secondaryContainer,
-                        shape = RoundedCornerShape(8.dp),
+                        shape = CircleShape,
                     ) {
                         Text(
                             text = "CQ / সৃজনশীল",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                         )
                     }
                     VerificationBadge(status = question.verificationStatus)
@@ -401,14 +412,14 @@ fun PracticeCqCard(
                 Row {
                     IconButton(onClick = onToggleBookmark, modifier = Modifier.minimumInteractiveComponentSize()) {
                         Icon(
-                            imageVector = if (question.isBookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                            imageVector = if (question.isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
                             contentDescription = "প্রশ্ন বুকমার্ক",
                             tint = if (question.isBookmarked) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     IconButton(onClick = onDelete, modifier = Modifier.minimumInteractiveComponentSize()) {
                         Icon(
-                            imageVector = Icons.Filled.DeleteOutline,
+                            imageVector = Icons.Outlined.DeleteOutline,
                             contentDescription = "প্রশ্ন মুছুন",
                             tint = MaterialTheme.colorScheme.error,
                         )
@@ -420,14 +431,18 @@ fun PracticeCqCard(
                 text = question.promptText,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
+                textAlign = textMerge.bodyTextAlign,
             )
 
             OutlinedButton(
                 onClick = { expanded = !expanded },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .pressScaleFeedback(),
             ) {
                 Icon(
-                    imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                 )
@@ -435,10 +450,14 @@ fun PracticeCqCard(
                 Text(if (expanded) "উত্তর নির্দেশিকা লুকান" else "উত্তর ও মূল পয়েন্ট দেখুন")
             }
 
-            if (expanded) {
+            AnimatedVisibility(
+                visible = expanded,
+                enter = studyExpandTransition(),
+                exit = studyCollapseTransition(),
+            ) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                    shape = RoundedCornerShape(14.dp),
+                    color = studyCardContainerColor(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
@@ -450,6 +469,7 @@ fun PracticeCqCard(
                                 text = question.correctAnswer,
                                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = textMerge.bodyTextAlign,
                             )
                         }
                         if (question.explanationText.isNotBlank()) {
@@ -457,6 +477,7 @@ fun PracticeCqCard(
                                 text = question.explanationText,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = textMerge.bodyTextAlign,
                             )
                         }
                     }
@@ -464,7 +485,10 @@ fun PracticeCqCard(
             }
 
             Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                TextButton(onClick = onToggleRevision) {
+                TextButton(
+                    onClick = onToggleRevision,
+                    modifier = Modifier.minimumInteractiveComponentSize(),
+                ) {
                     Text(
                         if (question.needsRevision) "রিভিশন শেষ" else "রিভিশনে রাখুন",
                         style = MaterialTheme.typography.labelSmall,
@@ -473,169 +497,4 @@ fun PracticeCqCard(
             }
         }
     }
-}
-
-@Composable
-fun AddFlashcardDialog(
-    open: Boolean,
-    onDismiss: () -> Unit,
-    onConfirm: (front: String, back: String) -> Unit,
-) {
-    if (!open) return
-    var front by remember { mutableStateOf("") }
-    var back by remember { mutableStateOf("") }
-    LaunchedEffect(open) {
-        if (open) {
-            front = ""
-            back = ""
-        }
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        title = { Text("নতুন ফ্ল্যাশকার্ড যোগ করুন", style = MaterialTheme.typography.titleMedium) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = front,
-                    onValueChange = { front = it },
-                    label = { Text("সামনের অংশ (প্রশ্ন / ধারণা)") },
-                    minLines = 2,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = back,
-                    onValueChange = { back = it },
-                    label = { Text("পিছনের অংশ (উত্তর / সংজ্ঞা)") },
-                    minLines = 2,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("বাতিল") } },
-        confirmButton = {
-            Button(
-                enabled = front.trim().isNotEmpty() && back.trim().isNotEmpty(),
-                onClick = { onConfirm(front.trim(), back.trim()) },
-            ) {
-                Text("সংরক্ষণ")
-            }
-        },
-    )
-}
-
-@Composable
-fun AddPracticeQuestionDialog(
-    open: Boolean,
-    onDismiss: () -> Unit,
-    onConfirm: (
-        type: QuestionType,
-        prompt: String,
-        optionA: String,
-        optionB: String,
-        optionC: String,
-        optionD: String,
-        correct: String,
-        explanation: String,
-    ) -> Unit,
-) {
-    if (!open) return
-    var type by remember { mutableStateOf(QuestionType.MCQ) }
-    var prompt by remember { mutableStateOf("") }
-    var optA by remember { mutableStateOf("") }
-    var optB by remember { mutableStateOf("") }
-    var optC by remember { mutableStateOf("") }
-    var optD by remember { mutableStateOf("") }
-    var correct by remember { mutableStateOf("A") }
-    var explanation by remember { mutableStateOf("") }
-
-    LaunchedEffect(open) {
-        if (open) {
-            type = QuestionType.MCQ
-            prompt = ""
-            optA = ""
-            optB = ""
-            optC = ""
-            optD = ""
-            correct = "A"
-            explanation = ""
-        }
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        title = { Text("নতুন অনুশীলন প্রশ্ন", style = MaterialTheme.typography.titleMedium) },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    SelectableChoiceChip(
-                        label = "MCQ",
-                        selected = type == QuestionType.MCQ,
-                        onClick = { type = QuestionType.MCQ },
-                        modifier = Modifier.weight(1f),
-                    )
-                    SelectableChoiceChip(
-                        label = "CQ / সৃজনশীল",
-                        selected = type == QuestionType.CQ,
-                        onClick = { type = QuestionType.CQ },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                OutlinedTextField(
-                    value = prompt,
-                    onValueChange = { prompt = it },
-                    label = { Text(if (type == QuestionType.MCQ) "প্রশ্ন লিখুন" else "উদ্দীপক ও প্রশ্ন লিখুন") },
-                    minLines = 2,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (type == QuestionType.MCQ) {
-                    OutlinedTextField(value = optA, onValueChange = { optA = it }, label = { Text("অপশন A") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = optB, onValueChange = { optB = it }, label = { Text("অপশন B") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = optC, onValueChange = { optC = it }, label = { Text("অপশন C") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = optD, onValueChange = { optD = it }, label = { Text("অপশন D") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    Text("সঠিক উত্তর", style = MaterialTheme.typography.labelMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                        listOf("A", "B", "C", "D").forEach { letter ->
-                            SelectableChoiceChip(
-                                label = letter,
-                                selected = correct == letter,
-                                onClick = { correct = letter },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-                } else {
-                    OutlinedTextField(
-                        value = correct,
-                        onValueChange = { correct = it },
-                        label = { Text("মূল উত্তর সংকেত") },
-                        minLines = 2,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                OutlinedTextField(
-                    value = explanation,
-                    onValueChange = { explanation = it },
-                    label = { Text("ব্যাখ্যা (ঐচ্ছিক)") },
-                    minLines = 2,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("বাতিল") } },
-        confirmButton = {
-            Button(
-                enabled = prompt.trim().isNotEmpty(),
-                onClick = {
-                    onConfirm(type, prompt.trim(), optA, optB, optC, optD, correct, explanation)
-                },
-            ) {
-                Text("সংরক্ষণ")
-            }
-        },
-    )
 }

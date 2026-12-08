@@ -718,6 +718,10 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { prefsStore.setThemeColorPreset(preset) }
     }
 
+    fun setCustomAccentColor(argb: Long) {
+        viewModelScope.launch { prefsStore.setCustomAccentColorArgb(argb) }
+    }
+
     fun setTextMergeMode(mode: TextMergeMode) {
         viewModelScope.launch { prefsStore.setTextMergeMode(mode) }
     }
@@ -1278,6 +1282,7 @@ class StudyHubViewModel(application: Application) : AndroidViewModel(application
         themeMode = prefs.themeMode,
         materialThemeStyle = prefs.materialThemeStyle,
         themeColorPreset = prefs.themeColorPreset,
+        customAccentColorArgb = prefs.customAccentColorArgb,
         textMergeMode = prefs.textMergeMode,
         aiModelSelection = prefs.aiModelSelection,
         aiEngineMode = prefs.aiEngineMode,

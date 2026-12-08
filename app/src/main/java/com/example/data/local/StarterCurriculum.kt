@@ -11,6 +11,7 @@ import com.example.domain.ThemeColorPreset
 import com.example.domain.ThemeMode
 import com.example.domain.UiEffectSettings
 import com.example.domain.VerificationStatus
+import com.example.ui.theme.DEFAULT_CUSTOM_ACCENT_ARGB
 
 data class SeedChapter(
     val number: Int,
@@ -471,6 +472,7 @@ data class BackupPreferencesSnapshot(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val materialThemeStyle: MaterialThemeStyle = MaterialThemeStyle.MATERIAL_YOU,
     val themeColorPreset: ThemeColorPreset = ThemeColorPreset.DYNAMIC,
+    val customAccentColorArgb: Long = DEFAULT_CUSTOM_ACCENT_ARGB,
     val textMergeMode: TextMergeMode = TextMergeMode.OFF,
     val aiModelSelection: AiModelSelection = AiModelSelection.AUTO,
     val aiEngineMode: AiEngineMode = AiEngineMode.FIREBASE_AI_LOGIC,

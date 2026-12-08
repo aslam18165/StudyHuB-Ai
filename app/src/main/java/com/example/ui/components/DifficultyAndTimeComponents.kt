@@ -2,17 +2,9 @@ package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,12 +20,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.TrendingUp
-import androidx.compose.material3.Card
+import androidx.compose.material.icons.automirrored.outlined.TrendingUp
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +48,14 @@ import androidx.compose.ui.unit.dp
 import com.example.data.local.GuidanceEngine
 import com.example.domain.BookStudyAllocation
 import com.example.domain.SubjectDifficulty
+import com.example.ui.designsystem.LocalStudyMotionConfig
+import com.example.ui.designsystem.StudyGlassCard
+import com.example.ui.designsystem.springSpec
+import com.example.ui.designsystem.studyCardContainerColor
+import com.example.ui.designsystem.studyCollapseTransition
+import com.example.ui.designsystem.studyExpandTransition
+import com.example.ui.designsystem.studyInteractiveSurface
+import com.example.ui.designsystem.tweenSpec
 import com.example.ui.formatStudyMinutesBn
 import com.example.ui.theme.LocalStudySemanticColors
 import com.example.ui.theme.LocalStudyTextMerge
@@ -75,9 +73,9 @@ fun SubjectDifficultyBadge(
         SubjectDifficulty.HARD -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f) to MaterialTheme.colorScheme.onErrorContainer
     }
     Surface(
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(9.dp),
         color = bg,
-        border = BorderStroke(1.dp, fg.copy(alpha = 0.25f)),
+        border = BorderStroke(0.9.dp, fg.copy(alpha = 0.24f)),
         modifier = modifier,
     ) {
         Row(
@@ -86,7 +84,7 @@ fun SubjectDifficultyBadge(
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
         ) {
             Icon(
-                imageVector = if (autoAdjusted) Icons.Filled.TrendingUp else Icons.Filled.Speed,
+                imageVector = if (autoAdjusted) Icons.AutoMirrored.Outlined.TrendingUp else Icons.Outlined.Speed,
                 contentDescription = null,
                 tint = fg,
                 modifier = Modifier.size(12.dp),
@@ -110,6 +108,7 @@ fun SubjectDifficultySelectorRow(
     subjectId: Long = 0L,
     modifier: Modifier = Modifier,
 ) {
+    val motion = LocalStudyMotionConfig.current
     Column(
         verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = modifier.fillMaxWidth(),
@@ -135,24 +134,28 @@ fun SubjectDifficultySelectorRow(
             SubjectDifficulty.entries.forEach { diff ->
                 val selected = manualDifficulty == diff
                 val chipBg by animateColorAsState(
-                    targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                    animationSpec = tween(160),
+                    targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else studyCardContainerColor(MaterialTheme.colorScheme.surface),
+                    animationSpec = motion.tweenSpec(160),
                     label = "diff_chip_bg_${diff.name}",
                 )
                 val chipBorder by animateColorAsState(
-                    targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                    animationSpec = tween(160),
+                    targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                    animationSpec = motion.tweenSpec(160),
                     label = "diff_chip_border_${diff.name}",
                 )
+                val chipShape = RoundedCornerShape(14.dp)
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = chipShape,
                     color = chipBg,
                     border = BorderStroke(1.dp, chipBorder),
                     modifier = Modifier
                         .weight(1f)
                         .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onSelectDifficulty(diff) }
+                        .studyInteractiveSurface(
+                            shape = chipShape,
+                            pressedScale = 0.96f,
+                            onClick = { onSelectDifficulty(diff) },
+                        )
                         .testTag("difficulty_chip_${subjectId}_${diff.name}"),
                 ) {
                     Row(
@@ -209,13 +212,11 @@ fun BookTimeBreakdownCard(
         }
     }
 
-    Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = studyCardColors(),
-        border = studyCardBorder(),
+    val motion = LocalStudyMotionConfig.current
+    StudyGlassCard(
+        cornerRadius = 22.dp,
         modifier = modifier
             .fillMaxWidth()
-            .studyCardGlow(18.dp)
             .testTag("book_time_breakdown_card"),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -225,8 +226,11 @@ fun BookTimeBreakdownCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .minimumInteractiveComponentSize()
-                    .clickable { expanded = !expanded }
-                    .padding(horizontal = textMerge.cardPadding, vertical = 12.dp)
+                    .studyInteractiveSurface(
+                        shape = RoundedCornerShape(22.dp),
+                        onClick = { expanded = !expanded },
+                    )
+                    .padding(horizontal = textMerge.cardPadding, vertical = 14.dp)
                     .testTag("book_time_breakdown_toggle"),
             ) {
                 Row(
@@ -237,12 +241,12 @@ fun BookTimeBreakdownCard(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.primaryContainer),
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)),
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Schedule,
+                            imageVector = Icons.Outlined.Schedule,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(18.dp),
@@ -287,14 +291,11 @@ fun BookTimeBreakdownCard(
                     }
                     val chevronRotation by animateFloatAsState(
                         targetValue = if (expanded) 180f else 0f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMediumLow,
-                        ),
+                        animationSpec = motion.springSpec(),
                         label = "book_breakdown_chevron",
                     )
                     Icon(
-                        imageVector = Icons.Filled.ExpandMore,
+                        imageVector = Icons.Outlined.ExpandMore,
                         contentDescription = if (expanded) "সংক্ষিপ্ত করুন" else "বিস্তারিত দেখুন",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
@@ -306,10 +307,8 @@ fun BookTimeBreakdownCard(
 
             AnimatedVisibility(
                 visible = expanded,
-                enter = fadeIn(tween(180)) + expandVertically(
-                    spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
-                ),
-                exit = fadeOut(tween(130)) + shrinkVertically(tween(170)),
+                enter = studyExpandTransition(),
+                exit = studyCollapseTransition(),
             ) {
                 Column(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -326,15 +325,12 @@ fun BookTimeBreakdownCard(
                         val share = (item.allocatedMinutes.toFloat() / safeTotal.toFloat()).coerceIn(0.05f, 1f)
                         val animatedShare by animateFloatAsState(
                             targetValue = share,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMediumLow,
-                            ),
+                            animationSpec = motion.springSpec(),
                             label = "book_alloc_${item.subjectId}",
                         )
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = studyCardContainerColor(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+                            shape = RoundedCornerShape(16.dp),
+                            color = studyCardContainerColor(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.56f)),
                             border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -342,7 +338,7 @@ fun BookTimeBreakdownCard(
                         ) {
                             Column(
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -383,7 +379,7 @@ fun BookTimeBreakdownCard(
                                     Spacer(Modifier.width(8.dp))
                                     Surface(
                                         shape = RoundedCornerShape(10.dp),
-                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.8f),
+                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
                                     ) {
                                         Text(
                                             text = formatStudyMinutesBn(item.allocatedMinutes),
@@ -404,7 +400,7 @@ fun BookTimeBreakdownCard(
                                         SubjectDifficulty.MEDIUM -> MaterialTheme.colorScheme.secondary
                                         SubjectDifficulty.EASY -> MaterialTheme.colorScheme.tertiary
                                     },
-                                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
                                     strokeCap = StrokeCap.Round,
                                 )
                                 if (item.autoNoteBn.isNotBlank()) {

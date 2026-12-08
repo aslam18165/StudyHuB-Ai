@@ -40,10 +40,19 @@ import com.example.domain.UiEffectSettings
 import com.example.domain.UiLightingPalette
 import com.example.domain.UiLightingPreset
 import com.example.domain.VerificationStatus
+import androidx.compose.ui.graphics.luminance
 import com.example.ui.theme.PaperSepiaDarkScheme
 import com.example.ui.theme.PaperSepiaLightScheme
 import com.example.ui.theme.StudyTextMergeConfig
+import com.example.ui.theme.argbForPreset
+import com.example.ui.theme.argbToHsv
+import com.example.ui.theme.argbToRgb
+import com.example.ui.theme.buildCustomAccentColorScheme
+import com.example.ui.theme.formatArgbToHex
+import com.example.ui.theme.hsvToArgb
+import com.example.ui.theme.parseHexToArgb
 import com.example.ui.theme.presetColorScheme
+import com.example.ui.theme.rgbToArgb
 import com.google.firebase.ai.type.ThinkingLevel
 import org.json.JSONArray
 import org.json.JSONObject
@@ -1084,5 +1093,87 @@ class OfflineStudyGuidanceTest {
         assertTrue(bundle.items.any { it.subjectName == "অর্থনীতি" })
         assertTrue(bundle.items.all { it.actionType == AiSuggestionActionType.ADD_SUBJECT })
         assertFalse(bundle.items.any { it.subjectName == "হিসাববিজ্ঞান" && it.subjectPaper == "১ম পত্র" })
+    }
+
+    @Test
+    fun `color hex rgb and hsv utilities perform accurate round trips`() {
+        assertEquals(0xFF087F68L, parseHexToArgb("#087F68"))
+        assertEquals(0xFF7459E8L, parseHexToArgb("7459e8"))
+        assertEquals(0xFF149A80L, parseHexToArgb("#80149A80"))
+        assertNull(parseHexToArgb("#12345"))
+        assertNull(parseHexToArgb("ZZZZZZ"))
+
+        assertEquals("#087F68", formatArgbToHex(0xFF087F68L))
+        assertEquals("#7459E8", formatArgbToHex(0x807459E8L))
+
+        val rgbArgb = rgbToArgb(116, 89, 232)
+        assertEquals(0xFF7459E8L, rgbArgb)
+        assertEquals(Triple(116, 89, 232), argbToRgb(rgbArgb))
+
+        val hsv = argbToHsv(0xFF2B7DE9L)
+        val roundTripped = hsvToArgb(hsv[0], hsv[1], hsv[2])
+        val (rOrig, gOrig, bOrig) = argbToRgb(0xFF2B7DE9L)
+        val (rBack, gBack, bBack) = argbToRgb(roundTripped)
+        assertTrue(kotlin.math.abs(rOrig - rBack) <= 1)
+        assertTrue(kotlin.math.abs(gOrig - gBack) <= 1)
+        assertTrue(kotlin.math.abs(bOrig - bBack) <= 1)
+    }
+
+    @Test
+    fun `buildCustomAccentColorScheme generates contrasting light and dark schemes across seed tones`() {
+        val seeds = listOf(
+            0xFF087F68L, // dark emerald
+            0xFFB8E9DCL, // bright pastel mint
+            0xFF7459E8L, // saturated lavender
+        )
+        seeds.forEach { seed ->
+            val light = buildCustomAccentColorScheme(seed, darkTheme = false)
+            val dark = buildCustomAccentColorScheme(seed, darkTheme = true)
+
+            assertNotEquals(light.background, dark.background)
+            assertNotEquals(light.surface, dark.surface)
+            val lightContrast = kotlin.math.abs(light.primary.luminance() - light.onPrimary.luminance())
+            val darkContrast = kotlin.math.abs(dark.primary.luminance() - dark.onPrimary.luminance())
+            assertTrue("Expected clear light primary contrast for $seed", lightContrast > 0.35f)
+            assertTrue("Expected clear dark primary contrast for $seed", darkContrast > 0.35f)
+        }
+    }
+
+    @Test
+    fun `backup manager preserves customAccentColorArgb and cardTransparency and falls back for legacy v4`() {
+        val subjects = listOf(
+            SubjectEntity(1L, "বাংলা", "১ম পত্র", "আবশ্যিক", "১০১", 1, true),
+        )
+        val chapters = listOf(
+            ChapterEntity(10L, 1L, 1, "অধ্যায় ১", "", false, orderIndex = 1),
+        )
+        val customAccent = 0xFF7459E8L
+        val prefs = BackupPreferencesSnapshot(
+            dailyIntensity = DailyIntensity.BALANCED,
+            themeMode = ThemeMode.LIGHT,
+            materialThemeStyle = MaterialThemeStyle.CUSTOM_ACCENT,
+            themeColorPreset = ThemeColorPreset.PURPLE,
+            customAccentColorArgb = customAccent,
+            uiEffects = UiEffectSettings(cardTransparency = 0.82f),
+        )
+
+        val json = BackupExportManager.serializeToJson(
+            subjects = subjects,
+            chapters = chapters,
+            topics = emptyList(),
+            flashcards = emptyList(),
+            practiceQuestions = emptyList(),
+            activityDays = emptyList(),
+            preferences = prefs,
+        )
+        val parsed = BackupExportManager.parseBackupJson(json)
+        assertEquals(customAccent, parsed.preferences?.customAccentColorArgb)
+        assertEquals(0.82f, parsed.preferences?.uiEffects?.cardTransparency ?: -1f, 0.001f)
+
+        // Remove customAccentColorArgb to simulate a legacy v4 backup JSON
+        val legacyRoot = JSONObject(json)
+        legacyRoot.getJSONObject("preferences").remove("customAccentColorArgb")
+        val parsedLegacy = BackupExportManager.parseBackupJson(legacyRoot.toString())
+        assertEquals(argbForPreset(ThemeColorPreset.PURPLE), parsedLegacy.preferences?.customAccentColorArgb)
     }
 }

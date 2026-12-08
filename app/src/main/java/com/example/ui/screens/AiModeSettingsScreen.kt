@@ -1,9 +1,10 @@
 package com.example.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,32 +16,26 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Login
-import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.BuildCircle
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.NetworkCheck
-import androidx.compose.material.icons.filled.Psychology
-import androidx.compose.material.icons.filled.RadioButtonUnchecked
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.VerifiedUser
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.automirrored.outlined.Login
+import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.BuildCircle
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.NetworkCheck
+import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,12 +56,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -77,14 +68,19 @@ import com.example.domain.AiModelSelection
 import com.example.domain.AiTaskState
 import com.example.ui.StudyHubUiState
 import com.example.ui.StudyHubViewModel
+import com.example.ui.components.AiSuggestionSkeleton
 import com.example.ui.components.AuthErrorBanner
 import com.example.ui.components.BackNavigationButton
 import com.example.ui.components.InfoIconButton
 import com.example.ui.components.SignInTroubleshootingDialog
 import com.example.ui.components.StudyInfoDialog
-import com.example.ui.components.studyCardBorder
-import com.example.ui.components.studyCardColors
-import com.example.ui.components.studyCardGlow
+import com.example.ui.designsystem.StudyGlassCard
+import com.example.ui.designsystem.StudyHeroBentoPanel
+import com.example.ui.designsystem.StudyModernTopBar
+import com.example.ui.designsystem.pressScaleFeedback
+import com.example.ui.designsystem.studyCardContainerColor
+import com.example.ui.designsystem.studyCollapseTransition
+import com.example.ui.designsystem.studyExpandTransition
 import com.example.ui.theme.LocalStudyTextMerge
 
 @Composable
@@ -94,7 +90,6 @@ fun AiModeSettingsScreen(
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
     val textMerge = LocalStudyTextMerge.current
     var showInfoDialog by remember { mutableStateOf(false) }
     var showTroubleshootingDialog by remember { mutableStateOf(false) }
@@ -109,30 +104,20 @@ fun AiModeSettingsScreen(
     }
 
     LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 36.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 36.dp),
         verticalArrangement = Arrangement.spacedBy(textMerge.cardSpacing),
         modifier = Modifier
             .fillMaxSize()
-            .statusBarsPadding()
             .navigationBarsPadding()
             .testTag("ai_mode_settings_screen"),
     ) {
         item(key = "ai_settings_header", contentType = "header") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                    BackNavigationButton(onClick = onBack)
-                    Text(
-                        text = "AI ও অফলাইন মোড",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        modifier = Modifier.padding(start = 4.dp),
-                    )
-                }
-                InfoIconButton(onClick = { showInfoDialog = true })
-            }
+            StudyModernTopBar(
+                title = "AI ও অফলাইন মোড",
+                subtitle = uiState.aiModeStatus.activeProviderLabel,
+                leading = { BackNavigationButton(onClick = onBack) },
+                trailing = { InfoIconButton(onClick = { showInfoDialog = true }) },
+            )
         }
 
         if (uiState.backupFeedbackState !is AiTaskState.Idle) {
@@ -143,23 +128,27 @@ fun AiModeSettingsScreen(
                     is AiTaskState.Error -> fb.message
                     else -> ""
                 }
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.fillMaxWidth(),
+                StudyGlassCard(
+                    cornerRadius = 18.dp,
+                    baseColor = if (isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
                 ) {
                     Row(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
                     ) {
                         Text(
                             text = msg,
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onPrimaryContainer,
+                            color = if (isError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.weight(1f),
                         )
-                        TextButton(onClick = { viewModel.clearBackupFeedback() }) {
+                        TextButton(
+                            onClick = { viewModel.clearBackupFeedback() },
+                            modifier = Modifier.minimumInteractiveComponentSize(),
+                        ) {
                             Text("ঠিক আছে")
                         }
                     }
@@ -168,14 +157,7 @@ fun AiModeSettingsScreen(
         }
 
         item(key = "ai_engine_card", contentType = "engine_card") {
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = studyCardColors(),
-                border = studyCardBorder(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .studyCardGlow(18.dp),
-            ) {
+            StudyHeroBentoPanel(cornerRadius = 24.dp) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(textMerge.cardPadding)) {
                     Text(
                         text = "AI ইঞ্জিন ও অফলাইন মোড",
@@ -183,8 +165,8 @@ fun AiModeSettingsScreen(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.56f),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(12.dp)) {
@@ -211,7 +193,7 @@ fun AiModeSettingsScreen(
                     val engineMode = uiState.preferences.aiEngineMode
 
                     AiEngineOptionCard(
-                        icon = Icons.Filled.AutoAwesome,
+                        icon = Icons.Outlined.AutoAwesome,
                         title = AiEngineMode.FIREBASE_AI_LOGIC.labelBn,
                         subtitle = AiEngineMode.FIREBASE_AI_LOGIC.subtitleBn,
                         selected = !preferOffline && engineMode == AiEngineMode.FIREBASE_AI_LOGIC,
@@ -220,7 +202,7 @@ fun AiModeSettingsScreen(
                     )
 
                     AiEngineOptionCard(
-                        icon = Icons.Filled.Key,
+                        icon = Icons.Outlined.Key,
                         title = AiEngineMode.CUSTOM_API_KEY.labelBn,
                         subtitle = if (uiState.aiModeStatus.hasCustomApiKey) {
                             "নিজস্ব Key সংরক্ষিত আছে (সর্বশেষ ৪ অক্ষর: ••••${uiState.preferences.customGeminiApiKey.takeLast(4)})"
@@ -232,10 +214,14 @@ fun AiModeSettingsScreen(
                         testTag = "ai_engine_custom_key_option",
                     )
 
-                    AnimatedVisibility(visible = !preferOffline && engineMode == AiEngineMode.CUSTOM_API_KEY) {
+                    AnimatedVisibility(
+                        visible = !preferOffline && engineMode == AiEngineMode.CUSTOM_API_KEY,
+                        enter = studyExpandTransition(),
+                        exit = studyCollapseTransition(),
+                    ) {
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            shape = RoundedCornerShape(16.dp),
+                            color = studyCardContainerColor(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
                             border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -255,18 +241,15 @@ fun AiModeSettingsScreen(
                                     label = { Text("Gemini API Key") },
                                     placeholder = { Text("AIza...") },
                                     singleLine = true,
-                                    visualTransformation = if (showApiKey) {
-                                        VisualTransformation.None
-                                    } else {
-                                        PasswordVisualTransformation()
-                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
                                     trailingIcon = {
                                         IconButton(
                                             onClick = { showApiKey = !showApiKey },
                                             modifier = Modifier.minimumInteractiveComponentSize(),
                                         ) {
                                             Icon(
-                                                imageVector = if (showApiKey) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                                imageVector = if (showApiKey) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
                                                 contentDescription = if (showApiKey) "Key লুকান" else "Key দেখুন",
                                             )
                                         }
@@ -285,6 +268,7 @@ fun AiModeSettingsScreen(
                                         modifier = Modifier
                                             .weight(1f)
                                             .minimumInteractiveComponentSize()
+                                            .pressScaleFeedback(enabled = apiKeyDraft.trim().isNotEmpty())
                                             .testTag("save_custom_api_key_button"),
                                     ) {
                                         Text("সংরক্ষণ ও চালু করুন")
@@ -313,7 +297,7 @@ fun AiModeSettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Filled.CloudOff, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+                            Icon(Icons.Outlined.CloudOff, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
                             Column {
                                 Text("সম্পূর্ণ অফলাইন মোড", style = MaterialTheme.typography.bodyMedium)
                                 Text("কোনো AI রিকোয়েস্ট পাঠানো হবে না", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -334,7 +318,7 @@ fun AiModeSettingsScreen(
                             .minimumInteractiveComponentSize()
                             .testTag("clear_ai_cache_button"),
                     ) {
-                        Icon(Icons.Filled.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Outlined.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("লোকাল AI ক্যাশ পরিষ্কার করুন (${GuidanceEngine.toBanglaDigits(uiState.cachedAiCount)}টি)")
                     }
@@ -344,13 +328,11 @@ fun AiModeSettingsScreen(
 
         item(key = "ai_model_card", contentType = "model_card") {
             val activeModel = uiState.preferences.aiModelSelection
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = studyCardColors(),
-                border = studyCardBorder(),
+            StudyGlassCard(
+                cornerRadius = 22.dp,
+                elevatedDepth = false,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .studyCardGlow(18.dp)
                     .testTag("ai_model_selector_card"),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(textMerge.cardPadding)) {
@@ -358,7 +340,7 @@ fun AiModeSettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.Filled.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Icon(Icons.Outlined.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Column {
                             Text(
                                 text = "AI মডেল নির্বাচন (Model Selector)",
@@ -373,9 +355,13 @@ fun AiModeSettingsScreen(
                         }
                     }
 
-                    AnimatedVisibility(visible = activeModel == AiModelSelection.AUTO) {
+                    AnimatedVisibility(
+                        visible = activeModel == AiModelSelection.AUTO,
+                        enter = studyExpandTransition(),
+                        exit = studyCollapseTransition(),
+                    ) {
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.52f),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -392,11 +378,11 @@ fun AiModeSettingsScreen(
                     AiModelSelection.entries.forEach { modelOption ->
                         val isSelected = activeModel == modelOption
                         val optionIcon = when (modelOption) {
-                            AiModelSelection.AUTO -> Icons.Filled.AutoAwesome
-                            AiModelSelection.GEMINI_4_HYDROGEN -> Icons.Filled.Tune
-                            AiModelSelection.GEMINI_3_8_FLASH -> Icons.Filled.Bolt
-                            AiModelSelection.GEMINI_3_5_FLASH_LITE -> Icons.Filled.Speed
-                            AiModelSelection.GEMINI_4_ARGON -> Icons.Filled.Psychology
+                            AiModelSelection.AUTO -> Icons.Outlined.AutoAwesome
+                            AiModelSelection.GEMINI_4_HYDROGEN -> Icons.Outlined.Tune
+                            AiModelSelection.GEMINI_3_8_FLASH -> Icons.Outlined.Bolt
+                            AiModelSelection.GEMINI_3_5_FLASH_LITE -> Icons.Outlined.Speed
+                            AiModelSelection.GEMINI_4_ARGON -> Icons.Outlined.Psychology
                         }
                         AiModelOptionCard(
                             icon = optionIcon,
@@ -413,13 +399,10 @@ fun AiModeSettingsScreen(
         }
 
         item(key = "ai_ping_and_appcheck", contentType = "ping_card") {
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = studyCardColors(),
-                border = studyCardBorder(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .studyCardGlow(18.dp),
+            StudyGlassCard(
+                cornerRadius = 22.dp,
+                elevatedDepth = false,
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(textMerge.cardPadding)) {
                     Text(
@@ -436,19 +419,16 @@ fun AiModeSettingsScreen(
                             )
                         }
                         is AiTaskState.Loading -> {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                Text("সংযোগ যাচাই করা হচ্ছে...", style = MaterialTheme.typography.bodySmall)
-                            }
+                            AiSuggestionSkeleton(rowCount = 2)
                         }
                         is AiTaskState.Success -> {
-                            Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                            Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                                 Text(ping.data, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp))
                             }
                         }
                         is AiTaskState.Error -> {
-                            Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-                                Text(ping.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp))
+                            Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                                Text(ping.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.padding(12.dp))
                             }
                         }
                     }
@@ -459,116 +439,44 @@ fun AiModeSettingsScreen(
                             onClick = { viewModel.testServerAiConnection() },
                             modifier = Modifier
                                 .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .pressScaleFeedback(enabled = uiState.aiPingState !is AiTaskState.Loading)
                                 .testTag("test_ai_connection_button"),
                         ) {
-                            Icon(Icons.Filled.NetworkCheck, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Outlined.NetworkCheck, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("সংযোগ পরীক্ষা করুন")
                         }
                         if (uiState.aiPingState !is AiTaskState.Idle) {
-                            TextButton(onClick = { viewModel.resetAiPingState() }) {
+                            TextButton(
+                                onClick = { viewModel.resetAiPingState() },
+                                modifier = Modifier.minimumInteractiveComponentSize(),
+                            ) {
                                 Text("রিসেট")
                             }
                         }
                     }
 
-                    val appCheckDiag = uiState.appCheckDiagnostic
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("app_check_diagnostics_panel"),
-                    ) {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.padding(12.dp),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.VerifiedUser,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = "Firebase App Check ডায়াগনস্টিকস",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                )
-                            }
-                            Text(
-                                text = "প্রোভাইডার: ${appCheckDiag.providerLabelBn}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            if (appCheckDiag.tokenCheckMessageBn.isNotBlank()) {
-                                Text(
-                                    text = appCheckDiag.tokenCheckMessageBn,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (appCheckDiag.tokenCheckSuccess == true) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.error
-                                    },
-                                )
-                            }
-                            if (appCheckDiag.isDebugBuild && !appCheckDiag.storedDebugSecret.isNullOrBlank()) {
-                                Text(
-                                    text = "ডিভাইস Debug Token: ${appCheckDiag.storedDebugSecret}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                            }
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                OutlinedButton(
-                                    enabled = !uiState.isCheckingAppCheck,
-                                    onClick = { viewModel.probeAppCheckDiagnostics(forceRefresh = true) },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("probe_app_check_button"),
-                                ) {
-                                    if (uiState.isCheckingAppCheck) {
-                                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                                        Spacer(Modifier.width(6.dp))
-                                    }
-                                    Text(if (uiState.isCheckingAppCheck) "যাচাই হচ্ছে..." else "App Check যাচাই")
-                                }
-                                if (appCheckDiag.isDebugBuild && !appCheckDiag.storedDebugSecret.isNullOrBlank()) {
-                                    TextButton(
-                                        onClick = {
-                                            clipboard.setText(AnnotatedString(appCheckDiag.storedDebugSecret))
-                                            copiedDebugToken = true
-                                        },
-                                        modifier = Modifier.minimumInteractiveComponentSize(),
-                                    ) {
-                                        Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(if (copiedDebugToken) "কপি হয়েছে" else "টোকেন কপি")
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    AppCheckDiagnosticsPanel(
+                        appCheckDiag = uiState.appCheckDiagnostic,
+                        isCheckingAppCheck = uiState.isCheckingAppCheck,
+                        copiedDebugToken = copiedDebugToken,
+                        onProbeAppCheck = { viewModel.probeAppCheckDiagnostics(forceRefresh = true) },
+                        onCopyDebugToken = { secret ->
+                            context.getSystemService(ClipboardManager::class.java)
+                                ?.setPrimaryClip(ClipData.newPlainText("App Check Debug Token", secret))
+                            copiedDebugToken = true
+                        },
+                    )
                 }
             }
         }
 
         item(key = "ai_google_account", contentType = "account_card") {
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = studyCardColors(),
-                border = studyCardBorder(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .studyCardGlow(18.dp),
+            StudyGlassCard(
+                cornerRadius = 22.dp,
+                elevatedDepth = false,
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(textMerge.cardPadding)) {
                     Text(
@@ -617,9 +525,10 @@ fun AiModeSettingsScreen(
                             onClick = { viewModel.signOutAccount() },
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
                                 .testTag("ai_signout_button"),
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Google অ্যাকাউন্ট থেকে সাইন-আউট")
                         }
@@ -639,12 +548,13 @@ fun AiModeSettingsScreen(
                             onClick = { viewModel.signInWithGoogle(context) },
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
                                 .testTag("ai_signin_button"),
                         ) {
                             if (uiState.authActionBusy) {
                                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                             } else {
-                                Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.AutoMirrored.Outlined.Login, contentDescription = null, modifier = Modifier.size(16.dp))
                             }
                             Spacer(Modifier.width(8.dp))
                             Text(if (uiState.authActionBusy) "সাইন-ইন হচ্ছে..." else "Google দিয়ে সাইন-ইন (ঐচ্ছিক)")
@@ -657,7 +567,7 @@ fun AiModeSettingsScreen(
                             .minimumInteractiveComponentSize()
                             .testTag("ai_settings_troubleshooting_button"),
                     ) {
-                        Icon(Icons.Filled.BuildCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Outlined.BuildCircle, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("লগইন সমস্যা সমাধান (Troubleshooting)")
                     }
@@ -682,144 +592,4 @@ fun AiModeSettingsScreen(
         onDismiss = { showTroubleshootingDialog = false },
         lastErrorMessage = uiState.authError,
     )
-}
-
-@Composable
-private fun AiEngineOptionCard(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    testTag: String,
-) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = if (selected) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
-        } else {
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-        },
-        border = BorderStroke(
-            width = if (selected) 1.4.dp else 0.85.dp,
-            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .testTag(testTag),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.padding(12.dp),
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Icon(
-                imageVector = if (selected) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
-                contentDescription = if (selected) "নির্বাচিত" else "নির্বাচন করুন",
-                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun AiModelOptionCard(
-    icon: ImageVector,
-    title: String,
-    badge: String,
-    subtitle: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    testTag: String,
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        color = if (selected) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
-        } else {
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-        },
-        border = BorderStroke(
-            width = if (selected) 1.4.dp else 0.85.dp,
-            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .minimumInteractiveComponentSize()
-            .testTag(testTag),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.padding(12.dp),
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Surface(
-                        shape = CircleShape,
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                        } else {
-                            MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
-                        },
-                    ) {
-                        Text(
-                            text = badge,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                        )
-                    }
-                }
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Icon(
-                imageVector = if (selected) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
-                contentDescription = if (selected) "নির্বাচিত" else "নির্বাচন করুন",
-                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
 }

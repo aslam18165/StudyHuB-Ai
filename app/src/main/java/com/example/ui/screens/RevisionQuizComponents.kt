@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,12 +20,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -55,10 +56,12 @@ import com.example.data.local.ChapterEntity
 import com.example.data.local.GuidanceEngine
 import com.example.data.local.PracticeQuestionEntity
 import com.example.data.local.SubjectEntity
-import com.example.ui.components.studyCardBorder
-import com.example.ui.components.studyCardColors
-import com.example.ui.components.studyCardContainerColor
-import com.example.ui.components.studyCardGlow
+import com.example.ui.designsystem.LocalStudyMotionConfig
+import com.example.ui.designsystem.StudyGlassCard
+import com.example.ui.designsystem.pressScaleFeedback
+import com.example.ui.designsystem.springSpec
+import com.example.ui.designsystem.studyCardBorder
+import com.example.ui.designsystem.studyCardContainerColor
 import com.example.ui.theme.LocalStudySemanticColors
 import com.example.ui.theme.LocalStudyTextMerge
 
@@ -83,11 +86,11 @@ fun RevisionSummaryStatGrid(
 @Composable
 private fun QuizStatBox(value: String, label: String, modifier: Modifier = Modifier) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(18.dp),
         color = studyCardContainerColor(),
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = studyCardBorder(),
-        modifier = modifier.studyCardGlow(14.dp),
+        modifier = modifier,
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -142,6 +145,7 @@ fun QuizSubjectChapterSelectors(
                 readOnly = true,
                 label = { Text("বিষয় বাছাই করুন") },
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = subjectExpanded) },
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .menuAnchor(MenuAnchorType.PrimaryNotEditable),
@@ -180,6 +184,7 @@ fun QuizSubjectChapterSelectors(
                     readOnly = true,
                     label = { Text("অধ্যায় বাছাই করুন") },
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = chapterExpanded) },
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .menuAnchor(MenuAnchorType.PrimaryNotEditable),
@@ -222,6 +227,7 @@ fun InteractiveQuizRunnerCard(
 ) {
     val semantic = LocalStudySemanticColors.current
     val textMerge = LocalStudyTextMerge.current
+    val motion = LocalStudyMotionConfig.current
     val safeIndex = currentIndex.coerceIn(0, maxOf(0, questions.lastIndex))
     val activeQuestion = questions[safeIndex]
     val answeredCount by remember(questions) {
@@ -237,13 +243,10 @@ fun InteractiveQuizRunnerCard(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(textMerge.cardSpacing)) {
-        Card(
-            shape = RoundedCornerShape(18.dp),
-            colors = studyCardColors(),
-            border = studyCardBorder(),
-            modifier = Modifier
-                .fillMaxWidth()
-                .studyCardGlow(18.dp),
+        StudyGlassCard(
+            cornerRadius = 22.dp,
+            elevatedDepth = true,
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(textMerge.sectionSpacing),
@@ -266,8 +269,16 @@ fun InteractiveQuizRunnerCard(
                     )
                 }
 
+                val animatedProgress by animateFloatAsState(
+                    targetValue = (safeIndex + 1).toFloat() / questions.size.toFloat(),
+                    animationSpec = motion.springSpec(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
+                    ),
+                    label = "quiz_runner_progress",
+                )
                 LinearProgressIndicator(
-                    progress = { (safeIndex + 1).toFloat() / questions.size.toFloat() },
+                    progress = { animatedProgress },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(7.dp)
@@ -300,8 +311,9 @@ fun InteractiveQuizRunnerCard(
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(34.dp)
+                                .size(36.dp)
                                 .clip(CircleShape)
+                                .pressScaleFeedback()
                                 .background(pillBg)
                                 .clickable { onSelectIndex(idx) },
                         ) {
@@ -335,9 +347,10 @@ fun InteractiveQuizRunnerCard(
                 modifier = Modifier
                     .weight(1f)
                     .minimumInteractiveComponentSize()
+                    .pressScaleFeedback(enabled = safeIndex > 0)
                     .testTag("quiz_prev_button"),
             ) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("পূর্ববর্তী")
             }
@@ -347,11 +360,12 @@ fun InteractiveQuizRunnerCard(
                     modifier = Modifier
                         .weight(1f)
                         .minimumInteractiveComponentSize()
+                        .pressScaleFeedback()
                         .testTag("quiz_next_button"),
                 ) {
                     Text("পরবর্তী")
                     Spacer(Modifier.width(4.dp))
-                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
                 }
             } else {
                 Button(
@@ -359,9 +373,10 @@ fun InteractiveQuizRunnerCard(
                     modifier = Modifier
                         .weight(1f)
                         .minimumInteractiveComponentSize()
+                        .pressScaleFeedback()
                         .testTag("quiz_restart_button"),
                 ) {
-                    Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("নতুন করে শুরু")
                 }
@@ -371,7 +386,7 @@ fun InteractiveQuizRunnerCard(
         if (answeredCount == questions.size && questions.isNotEmpty()) {
             val accuracy = ((correctCount.toFloat() / questions.size.toFloat()) * 100f).toInt()
             Surface(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(22.dp),
                 color = MaterialTheme.colorScheme.primaryContainer,
                 border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
                 modifier = Modifier.fillMaxWidth(),
@@ -382,7 +397,7 @@ fun InteractiveQuizRunnerCard(
                     modifier = Modifier.padding(16.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.CheckCircle,
+                        imageVector = Icons.Outlined.CheckCircle,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(28.dp),

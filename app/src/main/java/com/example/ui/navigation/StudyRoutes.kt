@@ -2,8 +2,10 @@ package com.example.ui.navigation
 
 enum class TopTabKey {
     HOME,
+    SUBJECTS,
     REVISION,
     STUDY_MATERIALS,
+    SETTINGS,
     MORE_MENU,
 }
 

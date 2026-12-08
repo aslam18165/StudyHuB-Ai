@@ -1,42 +1,21 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.automirrored.filled.Login
-import androidx.compose.material.icons.filled.Analytics
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.BookmarkAdd
-import androidx.compose.material.icons.filled.BookmarkAdded
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Analytics
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -45,13 +24,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -59,12 +33,12 @@ import com.example.data.local.GuidanceEngine
 import com.example.domain.AiModeStatus
 import com.example.domain.AiTaskState
 import com.example.domain.PracticeQuestionDraftItem
-import com.example.ui.components.AuthErrorBanner
-import com.example.ui.components.SelectableChoiceChip
-import com.example.ui.components.studyCardBorder
-import com.example.ui.components.studyCardColors
-import com.example.ui.components.studyCardGlow
-import com.example.ui.theme.LocalStudySemanticColors
+import com.example.ui.components.AiSuggestionSkeleton
+import com.example.ui.designsystem.SelectableChoiceChip
+import com.example.ui.designsystem.StudyGlassCard
+import com.example.ui.designsystem.pressScaleFeedback
+import com.example.ui.designsystem.studyCollapseTransition
+import com.example.ui.designsystem.studyExpandTransition
 import com.example.ui.theme.LocalStudyTextMerge
 
 @Composable
@@ -86,25 +60,23 @@ fun AiQuizGeneratorCard(
     val isLoading = liveQuizState is AiTaskState.Loading
     val textMerge = LocalStudyTextMerge.current
 
-    Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = studyCardColors(),
-        border = studyCardBorder(),
+    StudyGlassCard(
+        cornerRadius = 22.dp,
+        elevatedDepth = true,
         modifier = Modifier
             .fillMaxWidth()
-            .studyCardGlow(18.dp)
             .testTag("ai_quiz_generator_card"),
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(textMerge.cardPadding),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Filled.AutoAwesome,
+                    imageVector = Icons.Outlined.AutoAwesome,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                 )
@@ -150,6 +122,7 @@ fun AiQuizGeneratorCard(
                 label = { Text("বিশেষ নির্দেশনা (ঐচ্ছিক, যেমন: জাবেদা বা কঠিন প্রশ্ন)") },
                 singleLine = true,
                 enabled = !isLoading,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("ai_quiz_hint_input"),
@@ -157,7 +130,7 @@ fun AiQuizGeneratorCard(
 
             if (!aiModeStatus.isAiActive) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -179,9 +152,10 @@ fun AiQuizGeneratorCard(
                             onClick = onOpenAiSettings,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .minimumInteractiveComponentSize(),
+                                .minimumInteractiveComponentSize()
+                                .pressScaleFeedback(),
                         ) {
-                            Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Outlined.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("AI মোড সেটিংস খুলুন")
                         }
@@ -191,463 +165,38 @@ fun AiQuizGeneratorCard(
                 if (liveQuizState is AiTaskState.Error) {
                     Surface(
                         color = MaterialTheme.colorScheme.errorContainer,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
                             text = liveQuizState.message,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
                             modifier = Modifier.padding(12.dp),
                         )
                     }
                 }
 
-                Button(
-                    enabled = !isLoading,
-                    onClick = { onGenerateQuiz(liveQuizState is AiTaskState.Success || liveQuizState is AiTaskState.Error) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .testTag("generate_live_ai_quiz_button"),
-                ) {
-                    if (isLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text("${GuidanceEngine.toBanglaDigits(selectedCount)}টি AI প্রশ্ন তৈরি হচ্ছে...")
-                    } else {
-                        Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                if (isLoading) {
+                    AiSuggestionSkeleton(rowCount = 3)
+                } else {
+                    Button(
+                        onClick = { onGenerateQuiz(liveQuizState is AiTaskState.Success || liveQuizState is AiTaskState.Error) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .pressScaleFeedback()
+                            .testTag("generate_live_ai_quiz_button"),
+                    ) {
+                        Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
                             if (liveQuizState is AiTaskState.Success) {
                                 "নতুন ${GuidanceEngine.toBanglaDigits(selectedCount)}টি AI কুইজ তৈরি করুন"
                             } else {
                                 "${GuidanceEngine.toBanglaDigits(selectedCount)}টি প্রশ্নের AI কুইজ শুরু করুন"
-                            }
+                            },
                         )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun LiveAiQuizRunnerCard(
-    drafts: List<PracticeQuestionDraftItem>,
-    currentIndex: Int,
-    selectedAnswers: Map<String, String>,
-    savedDraftIds: Set<String>,
-    targetChapterLabel: String?,
-    onSelectIndex: (Int) -> Unit,
-    onAnswerQuestion: (PracticeQuestionDraftItem, String) -> Unit,
-    onSaveSingleDraft: (PracticeQuestionDraftItem, Boolean) -> Unit,
-    onSaveAllDrafts: () -> Unit,
-    onSaveWrongDrafts: () -> Unit,
-    onRestartQuiz: () -> Unit,
-) {
-    val semantic = LocalStudySemanticColors.current
-    val textMerge = LocalStudyTextMerge.current
-    val safeIndex = currentIndex.coerceIn(0, maxOf(0, drafts.lastIndex))
-    val activeDraft = drafts[safeIndex]
-    val answeredCount by remember(drafts) {
-        derivedStateOf { drafts.count { selectedAnswers.containsKey(it.id) } }
-    }
-    val correctCount by remember(drafts) {
-        derivedStateOf {
-            drafts.count { d ->
-                val ans = selectedAnswers[d.id] ?: return@count false
-                ans.equals(d.correctAnswer.trim(), ignoreCase = true)
-            }
-        }
-    }
-    val wrongDrafts by remember(drafts) {
-        derivedStateOf {
-            drafts.filter { d ->
-                val ans = selectedAnswers[d.id] ?: return@filter false
-                !ans.equals(d.correctAnswer.trim(), ignoreCase = true)
-            }
-        }
-    }
-    val allSaved = remember(drafts, savedDraftIds) { drafts.all { it.id in savedDraftIds } }
-    val wrongUnsavedCount = remember(wrongDrafts, savedDraftIds) {
-        wrongDrafts.count { it.id !in savedDraftIds }
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(textMerge.cardSpacing)) {
-        Card(
-            shape = RoundedCornerShape(18.dp),
-            colors = studyCardColors(),
-            border = studyCardBorder(),
-            modifier = Modifier
-                .fillMaxWidth()
-                .studyCardGlow(18.dp),
-        ) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(textMerge.sectionSpacing),
-                modifier = Modifier.padding(textMerge.cardPadding),
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = "AI লাইভ প্রশ্ন ${GuidanceEngine.toBanglaDigits(safeIndex + 1)} / ${GuidanceEngine.toBanglaDigits(drafts.size)}",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = "সঠিক: ${GuidanceEngine.toBanglaDigits(correctCount)}/${GuidanceEngine.toBanglaDigits(answeredCount)}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = semantic.verifiedFg,
-                    )
-                }
-
-                LinearProgressIndicator(
-                    progress = { (safeIndex + 1).toFloat() / drafts.size.toFloat() },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(7.dp)
-                        .clip(CircleShape),
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f),
-                    strokeCap = StrokeCap.Round,
-                )
-
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    itemsIndexed(
-                        items = drafts,
-                        key = { _, d -> d.id },
-                        contentType = { _, _ -> "ai_quiz_q_pill" },
-                    ) { idx, d ->
-                        val ans = selectedAnswers[d.id]
-                        val isCur = idx == safeIndex
-                        val pillBg = when {
-                            isCur -> MaterialTheme.colorScheme.primary
-                            ans == null -> MaterialTheme.colorScheme.surfaceVariant
-                            ans.equals(d.correctAnswer.trim(), ignoreCase = true) -> semantic.verifiedBg
-                            else -> MaterialTheme.colorScheme.errorContainer
-                        }
-                        val pillFg = when {
-                            isCur -> MaterialTheme.colorScheme.onPrimary
-                            ans == null -> MaterialTheme.colorScheme.onSurfaceVariant
-                            ans.equals(d.correctAnswer.trim(), ignoreCase = true) -> semantic.verifiedFg
-                            else -> MaterialTheme.colorScheme.error
-                        }
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(pillBg)
-                                .clickable { onSelectIndex(idx) },
-                        ) {
-                            Text(
-                                text = GuidanceEngine.toBanglaDigits(idx + 1),
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = pillFg,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        val isSingleSaved = activeDraft.id in savedDraftIds
-        val singleAns = selectedAnswers[activeDraft.id]
-        val isSingleWrong = singleAns != null && !singleAns.equals(activeDraft.correctAnswer.trim(), ignoreCase = true)
-
-        LiveAiMcqQuestionCard(
-            draft = activeDraft,
-            selectedOption = singleAns,
-            isSaved = isSingleSaved,
-            canSave = targetChapterLabel != null,
-            onSelectOption = { letter -> onAnswerQuestion(activeDraft, letter) },
-            onSaveQuestion = { onSaveSingleDraft(activeDraft, isSingleWrong) },
-        )
-
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            OutlinedButton(
-                enabled = safeIndex > 0,
-                onClick = { onSelectIndex(safeIndex - 1) },
-                modifier = Modifier
-                    .weight(1f)
-                    .minimumInteractiveComponentSize()
-                    .testTag("ai_quiz_prev_button"),
-            ) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("পূর্ববর্তী")
-            }
-            if (safeIndex < drafts.lastIndex) {
-                Button(
-                    onClick = { onSelectIndex(safeIndex + 1) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .minimumInteractiveComponentSize()
-                        .testTag("ai_quiz_next_button"),
-                ) {
-                    Text("পরবর্তী")
-                    Spacer(Modifier.width(4.dp))
-                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
-                }
-            } else {
-                Button(
-                    onClick = onRestartQuiz,
-                    modifier = Modifier
-                        .weight(1f)
-                        .minimumInteractiveComponentSize()
-                        .testTag("ai_quiz_restart_button"),
-                ) {
-                    Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("পুনরায় অনুশীলন")
-                }
-            }
-        }
-
-        if (answeredCount == drafts.size && drafts.isNotEmpty()) {
-            val accuracy = ((correctCount.toFloat() / drafts.size.toFloat()) * 100f).toInt()
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.padding(16.dp),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.CheckCircle,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(28.dp),
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "AI লাইভ কুইজ সম্পন্ন হয়েছে!",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
-                            Text(
-                                text = "স্কোর: ${GuidanceEngine.toBanglaDigits(correctCount)}/${GuidanceEngine.toBanglaDigits(drafts.size)} (${GuidanceEngine.toBanglaDigits(accuracy)}% নির্ভুল)",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
-                        }
-                    }
-
-                    if (targetChapterLabel != null) {
-                        Text(
-                            text = "সংরক্ষণ লক্ষ্য: $targetChapterLabel",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
-                        )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            if (wrongUnsavedCount > 0) {
-                                OutlinedButton(
-                                    onClick = onSaveWrongDrafts,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("save_wrong_ai_quiz_button"),
-                                ) {
-                                    Text("ভুলগুলো সেভ (${GuidanceEngine.toBanglaDigits(wrongUnsavedCount)})")
-                                }
-                            }
-                            Button(
-                                enabled = !allSaved,
-                                onClick = onSaveAllDrafts,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("save_all_ai_quiz_button"),
-                            ) {
-                                Icon(
-                                    imageVector = if (allSaved) Icons.Filled.BookmarkAdded else Icons.Filled.BookmarkAdd,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(if (allSaved) "সবগুলো সংরক্ষিত ✓" else "সবগুলো ব্যাংকে সেভ")
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LiveAiMcqQuestionCard(
-    draft: PracticeQuestionDraftItem,
-    selectedOption: String?,
-    isSaved: Boolean,
-    canSave: Boolean,
-    onSelectOption: (String) -> Unit,
-    onSaveQuestion: () -> Unit,
-) {
-    val semantic = LocalStudySemanticColors.current
-    val textMerge = LocalStudyTextMerge.current
-    val options = listOf(
-        "A" to draft.optionA,
-        "B" to draft.optionB,
-        "C" to draft.optionC,
-        "D" to draft.optionD,
-    ).filter { it.second.isNotBlank() }
-    val hasAnswered = selectedOption != null
-    val normalizedCorrect = draft.correctAnswer.trim().uppercase()
-
-    Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = studyCardColors(),
-        border = studyCardBorder(),
-        modifier = Modifier
-            .fillMaxWidth()
-            .studyCardGlow(18.dp)
-            .testTag("live_ai_mcq_card"),
-    ) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(textMerge.sectionSpacing),
-            modifier = Modifier.padding(textMerge.cardPadding),
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Surface(color = semantic.aiBg, shape = RoundedCornerShape(8.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.AutoAwesome,
-                                contentDescription = null,
-                                tint = semantic.aiFg,
-                                modifier = Modifier.size(12.dp),
-                            )
-                            Text(
-                                text = "AI লাইভ MCQ",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = semantic.aiFg,
-                            )
-                        }
-                    }
-                }
-
-                if (canSave) {
-                    TextButton(
-                        enabled = !isSaved,
-                        onClick = onSaveQuestion,
-                        modifier = Modifier.testTag("save_single_ai_question_button"),
-                    ) {
-                        Icon(
-                            imageVector = if (isSaved) Icons.Filled.BookmarkAdded else Icons.Filled.BookmarkAdd,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(if (isSaved) "সংরক্ষিত ✓" else "ব্যাংকে সেভ")
-                    }
-                }
-            }
-
-            Text(
-                text = draft.promptText,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-
-            options.forEach { (letter, optText) ->
-                val isSelected = selectedOption == letter
-                val isCorrect = normalizedCorrect == letter || normalizedCorrect == optText.trim().uppercase()
-                val bg = when {
-                    !hasAnswered -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                    isCorrect -> semantic.verifiedBg
-                    isSelected && !isCorrect -> MaterialTheme.colorScheme.errorContainer
-                    else -> MaterialTheme.colorScheme.surface
-                }
-                val fg = when {
-                    !hasAnswered -> MaterialTheme.colorScheme.onSurface
-                    isCorrect -> semantic.verifiedFg
-                    isSelected && !isCorrect -> MaterialTheme.colorScheme.error
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                }
-                val border = when {
-                    !hasAnswered -> MaterialTheme.colorScheme.outlineVariant
-                    isCorrect -> semantic.verifiedFg.copy(alpha = 0.5f)
-                    isSelected -> MaterialTheme.colorScheme.error.copy(alpha = 0.6f)
-                    else -> MaterialTheme.colorScheme.outlineVariant
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = bg,
-                    border = BorderStroke(1.dp, border),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onSelectOption(letter) }
-                        .testTag("live_ai_option_$letter"),
-                ) {
-                    Text(
-                        text = "$letter. $optText",
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontWeight = if (isSelected || (hasAnswered && isCorrect)) FontWeight.Bold else FontWeight.Normal,
-                        ),
-                        color = fg,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    )
-                }
-            }
-
-            AnimatedVisibility(
-                visible = hasAnswered,
-                enter = fadeIn(tween(220)) + expandVertically(tween(220)),
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(12.dp),
-                    ) {
-                        Text(
-                            text = "সঠিক উত্তর: ${draft.correctAnswer}",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        if (draft.explanationText.isNotBlank()) {
-                            Text(
-                                text = draft.explanationText,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = textMerge.bodyTextAlign,
-                            )
-                        }
                     }
                 }
             }
@@ -672,13 +221,11 @@ fun QuizWeaknessAnalysisCard(
     if (answeredCount == 0 || totalCount == 0) return
     val textMerge = LocalStudyTextMerge.current
 
-    Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = studyCardColors(),
-        border = studyCardBorder(),
+    StudyGlassCard(
+        cornerRadius = 22.dp,
+        elevatedDepth = false,
         modifier = Modifier
             .fillMaxWidth()
-            .studyCardGlow(18.dp)
             .testTag("quiz_weakness_analysis_card"),
     ) {
         Column(
@@ -690,7 +237,7 @@ fun QuizWeaknessAnalysisCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Filled.Analytics,
+                    imageVector = Icons.Outlined.Analytics,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                 )
@@ -714,7 +261,7 @@ fun QuizWeaknessAnalysisCard(
                 )
                 OutlinedButton(
                     onClick = onOpenAiSettings,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize(),
                 ) {
                     Text("AI মোড সেটিংস")
                 }
@@ -735,24 +282,16 @@ fun QuizWeaknessAnalysisCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .minimumInteractiveComponentSize()
+                                .pressScaleFeedback()
                                 .testTag("analyze_quiz_weakness_button"),
                         ) {
-                            Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("AI দুর্বলতা বিশ্লেষণ দেখুন")
                         }
                     }
                     is AiTaskState.Loading -> {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                            Text(
-                                text = "আপনার কুইজ পারফরম্যান্স বিশ্লেষণ করা হচ্ছে...",
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
+                        AiSuggestionSkeleton(rowCount = 2)
                     }
                     is AiTaskState.Error -> {
                         Text(
@@ -761,10 +300,16 @@ fun QuizWeaknessAnalysisCard(
                             color = MaterialTheme.colorScheme.error,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { onRequestAnalysis(true) }) {
+                            OutlinedButton(
+                                onClick = { onRequestAnalysis(true) },
+                                modifier = Modifier.minimumInteractiveComponentSize(),
+                            ) {
                                 Text("আবার চেষ্টা করুন")
                             }
-                            TextButton(onClick = onDismissAnalysis) {
+                            TextButton(
+                                onClick = onDismissAnalysis,
+                                modifier = Modifier.minimumInteractiveComponentSize(),
+                            ) {
                                 Text("বন্ধ করুন")
                             }
                         }
@@ -772,7 +317,8 @@ fun QuizWeaknessAnalysisCard(
                     is AiTaskState.Success -> {
                         AnimatedVisibility(
                             visible = true,
-                            enter = fadeIn(tween(220)) + expandVertically(tween(220)),
+                            enter = studyExpandTransition(),
+                            exit = studyCollapseTransition(),
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
